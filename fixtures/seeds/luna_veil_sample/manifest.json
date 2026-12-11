@@ -1,0 +1,1258 @@
+{
+  "schema_version": 1,
+  "description": "露娜壁纸「掀头纱」的程序绘制演示样本，运行和决定均为模拟记录。",
+  "projects": [
+    {
+      "id": "luna",
+      "name": "露娜壁纸"
+    }
+  ],
+  "subjects": [
+    {
+      "id": "moonlight",
+      "name": "月下礼服",
+      "project_id": "luna"
+    }
+  ],
+  "directions": [
+    {
+      "id": "night-portrait",
+      "name": "月夜人像",
+      "subject_id": "moonlight",
+      "status": "final"
+    }
+  ],
+  "slots": [
+    {
+      "id": "veil",
+      "name": "掀头纱",
+      "direction_id": "night-portrait",
+      "final_image_id": "image-c3"
+    }
+  ],
+  "branches": [
+    {
+      "id": "a",
+      "name": "a",
+      "slot_id": "veil",
+      "head_revision_id": "rev-a4"
+    },
+    {
+      "id": "b",
+      "name": "b",
+      "slot_id": "veil",
+      "head_revision_id": "rev-b3"
+    },
+    {
+      "id": "c",
+      "name": "c",
+      "slot_id": "veil",
+      "head_revision_id": "rev-c3"
+    }
+  ],
+  "revisions": [
+    {
+      "id": "rev-a1",
+      "branch_id": "a",
+      "seq": 1,
+      "parent_id": null,
+      "author": "sample-agent",
+      "intent": "确认掀头纱时眼睛和手势仍清楚",
+      "change_note": "建立正面半身构图",
+      "prompt": "露娜在月夜抬右手掀起半透明头纱。建立正面半身构图。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。",
+      "binding_status": "bound",
+      "base_literal": {
+        "endpoint": "/v1/images/generations",
+        "encoding": "json",
+        "body": {
+          "model": "sample-image-v1",
+          "prompt": "露娜在月夜抬右手掀起半透明头纱。建立正面半身构图。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。",
+          "size": "256x256",
+          "n": 1
+        }
+      },
+      "refs": [],
+      "created_at": "2026-01-01T10:00:00Z"
+    },
+    {
+      "id": "rev-a2",
+      "branch_id": "a",
+      "seq": 2,
+      "parent_id": "rev-a1",
+      "author": "sample-agent",
+      "intent": "确认掀头纱时眼睛和手势仍清楚",
+      "change_note": "降低右手，露出双眼",
+      "prompt": "露娜在月夜抬右手掀起半透明头纱。降低右手，露出双眼。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。",
+      "binding_status": "bound",
+      "base_literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。降低右手，露出双眼。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "refs": [
+        {
+          "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+          "role": "锁定锚点",
+          "instruction": "只锁定脸型、五官比例和发色。"
+        },
+        {
+          "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+          "role": "参考姿势",
+          "instruction": "只参考抬手掀纱的腕位和指尖方向，不采用脸或服装。"
+        }
+      ],
+      "created_at": "2026-01-01T10:05:00Z"
+    },
+    {
+      "id": "rev-a3",
+      "branch_id": "a",
+      "seq": 3,
+      "parent_id": "rev-a2",
+      "author": "sample-agent",
+      "intent": "确认掀头纱时眼睛和手势仍清楚",
+      "change_note": "收窄头纱边缘",
+      "prompt": "露娜在月夜抬右手掀起半透明头纱。收窄头纱边缘。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。",
+      "binding_status": "bound",
+      "base_literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。收窄头纱边缘。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "refs": [
+        {
+          "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+          "role": "锁定锚点",
+          "instruction": "只锁定脸型、五官比例和发色。"
+        },
+        {
+          "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+          "role": "参考姿势",
+          "instruction": "只参考抬手掀纱的腕位和指尖方向，不采用脸或服装。"
+        }
+      ],
+      "created_at": "2026-01-01T10:10:00Z"
+    },
+    {
+      "id": "rev-a4",
+      "branch_id": "a",
+      "seq": 4,
+      "parent_id": "rev-a3",
+      "author": "sample-agent",
+      "intent": "确认掀头纱时眼睛和手势仍清楚",
+      "change_note": "扩大左侧留白",
+      "prompt": "露娜在月夜抬右手掀起半透明头纱。扩大左侧留白。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。",
+      "binding_status": "bound",
+      "base_literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。扩大左侧留白。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "refs": [
+        {
+          "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+          "role": "锁定锚点",
+          "instruction": "只锁定脸型、五官比例和发色。"
+        },
+        {
+          "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+          "role": "参考姿势",
+          "instruction": "只参考抬手掀纱的腕位和指尖方向，不采用脸或服装。"
+        }
+      ],
+      "created_at": "2026-01-01T10:15:00Z"
+    },
+    {
+      "id": "rev-b1",
+      "branch_id": "b",
+      "seq": 1,
+      "parent_id": "rev-a2",
+      "author": "sample-agent",
+      "intent": "确认掀头纱时眼睛和手势仍清楚",
+      "change_note": "改成三分之二侧身",
+      "prompt": "露娜在月夜抬右手掀起半透明头纱。改成三分之二侧身。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。",
+      "binding_status": "bound",
+      "base_literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。改成三分之二侧身。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "refs": [
+        {
+          "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+          "role": "参考姿势",
+          "instruction": "只参考抬手掀纱的腕位和指尖方向，不采用脸或服装。"
+        },
+        {
+          "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+          "role": "锁定锚点",
+          "instruction": "只锁定脸型、五官比例和发色。"
+        }
+      ],
+      "created_at": "2026-01-01T10:20:00Z"
+    },
+    {
+      "id": "rev-b2",
+      "branch_id": "b",
+      "seq": 2,
+      "parent_id": "rev-b1",
+      "author": "sample-agent",
+      "intent": "确认掀头纱时眼睛和手势仍清楚",
+      "change_note": "保留脸型，把手指分开",
+      "prompt": "露娜在月夜抬右手掀起半透明头纱。保留脸型，把手指分开。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。",
+      "binding_status": "bound",
+      "base_literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。保留脸型，把手指分开。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "refs": [
+        {
+          "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+          "role": "参考姿势",
+          "instruction": "只参考抬手掀纱的腕位和指尖方向，不采用脸或服装。"
+        },
+        {
+          "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+          "role": "锁定锚点",
+          "instruction": "只锁定脸型、五官比例和发色。"
+        }
+      ],
+      "created_at": "2026-01-01T10:25:00Z"
+    },
+    {
+      "id": "rev-b3",
+      "branch_id": "b",
+      "seq": 3,
+      "parent_id": "rev-b2",
+      "author": "sample-agent",
+      "intent": "确认掀头纱时眼睛和手势仍清楚",
+      "change_note": "压低月轮亮度",
+      "prompt": "露娜在月夜抬右手掀起半透明头纱。压低月轮亮度。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。",
+      "binding_status": "bound",
+      "base_literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。压低月轮亮度。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "refs": [
+        {
+          "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+          "role": "参考姿势",
+          "instruction": "只参考抬手掀纱的腕位和指尖方向，不采用脸或服装。"
+        },
+        {
+          "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+          "role": "锁定锚点",
+          "instruction": "只锁定脸型、五官比例和发色。"
+        }
+      ],
+      "created_at": "2026-01-01T10:30:00Z"
+    },
+    {
+      "id": "rev-c1",
+      "branch_id": "c",
+      "seq": 1,
+      "parent_id": "rev-b2",
+      "author": "sample-agent",
+      "intent": "确认掀头纱时眼睛和手势仍清楚",
+      "change_note": "换成贴近肩部的特写",
+      "prompt": "露娜在月夜抬右手掀起半透明头纱。换成贴近肩部的特写。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。",
+      "binding_status": "bound",
+      "base_literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。换成贴近肩部的特写。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "refs": [
+        {
+          "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+          "role": "锁定锚点",
+          "instruction": "只锁定脸型、五官比例和发色。"
+        },
+        {
+          "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+          "role": "参考姿势",
+          "instruction": "只参考抬手掀纱的腕位和指尖方向，不采用脸或服装。"
+        }
+      ],
+      "created_at": "2026-01-01T10:35:00Z"
+    },
+    {
+      "id": "rev-c2",
+      "branch_id": "c",
+      "seq": 2,
+      "parent_id": "rev-c1",
+      "author": "sample-agent",
+      "intent": "确认掀头纱时眼睛和手势仍清楚",
+      "change_note": "整理手腕角度与眼前空间",
+      "prompt": "露娜在月夜抬右手掀起半透明头纱。整理手腕角度与眼前空间。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。",
+      "binding_status": "bound",
+      "base_literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。整理手腕角度与眼前空间。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "refs": [
+        {
+          "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+          "role": "锁定锚点",
+          "instruction": "只锁定脸型、五官比例和发色。"
+        },
+        {
+          "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+          "role": "参考姿势",
+          "instruction": "只参考抬手掀纱的腕位和指尖方向，不采用脸或服装。"
+        }
+      ],
+      "created_at": "2026-01-01T10:40:00Z"
+    },
+    {
+      "id": "rev-c3",
+      "branch_id": "c",
+      "seq": 3,
+      "parent_id": "rev-c2",
+      "author": "sample-agent",
+      "intent": "确认掀头纱时眼睛和手势仍清楚",
+      "change_note": "保留清晰指尖，减薄前景头纱",
+      "prompt": "露娜在月夜抬右手掀起半透明头纱。保留清晰指尖，减薄前景头纱。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。",
+      "binding_status": "bound",
+      "base_literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。保留清晰指尖，减薄前景头纱。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "refs": [
+        {
+          "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+          "role": "锁定锚点",
+          "instruction": "只锁定脸型、五官比例和发色。"
+        },
+        {
+          "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+          "role": "参考姿势",
+          "instruction": "只参考抬手掀纱的腕位和指尖方向，不采用脸或服装。"
+        }
+      ],
+      "created_at": "2026-01-01T10:45:00Z"
+    }
+  ],
+  "runs": [
+    {
+      "id": "run-a1",
+      "revision_id": "rev-a1",
+      "literal": {
+        "endpoint": "/v1/images/generations",
+        "encoding": "json",
+        "body": {
+          "model": "sample-image-v1",
+          "prompt": "露娜在月夜抬右手掀起半透明头纱。建立正面半身构图。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。",
+          "size": "256x256",
+          "n": 1
+        }
+      },
+      "expected_count": 1,
+      "status": "succeeded",
+      "created_at": "2026-01-01T10:00:00Z"
+    },
+    {
+      "id": "run-a2",
+      "revision_id": "rev-a2",
+      "literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。降低右手，露出双眼。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "expected_count": 1,
+      "status": "succeeded",
+      "created_at": "2026-01-01T10:05:00Z"
+    },
+    {
+      "id": "run-a3",
+      "revision_id": "rev-a3",
+      "literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。收窄头纱边缘。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "expected_count": 1,
+      "status": "succeeded",
+      "created_at": "2026-01-01T10:10:00Z"
+    },
+    {
+      "id": "run-a4",
+      "revision_id": "rev-a4",
+      "literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。扩大左侧留白。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "expected_count": 1,
+      "status": "succeeded",
+      "created_at": "2026-01-01T10:15:00Z"
+    },
+    {
+      "id": "run-b1",
+      "revision_id": "rev-b1",
+      "literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。改成三分之二侧身。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "expected_count": 1,
+      "status": "succeeded",
+      "created_at": "2026-01-01T10:20:00Z"
+    },
+    {
+      "id": "run-b2",
+      "revision_id": "rev-b2",
+      "literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。保留脸型，把手指分开。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "expected_count": 1,
+      "status": "succeeded",
+      "created_at": "2026-01-01T10:25:00Z"
+    },
+    {
+      "id": "run-b3",
+      "revision_id": "rev-b3",
+      "literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。压低月轮亮度。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "expected_count": 1,
+      "status": "succeeded",
+      "created_at": "2026-01-01T10:30:00Z"
+    },
+    {
+      "id": "run-c1",
+      "revision_id": "rev-c1",
+      "literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。换成贴近肩部的特写。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "expected_count": 1,
+      "status": "succeeded",
+      "created_at": "2026-01-01T10:35:00Z"
+    },
+    {
+      "id": "run-c2",
+      "revision_id": "rev-c2",
+      "literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。整理手腕角度与眼前空间。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "expected_count": 1,
+      "status": "succeeded",
+      "created_at": "2026-01-01T10:40:00Z"
+    },
+    {
+      "id": "run-c3",
+      "revision_id": "rev-c3",
+      "literal": {
+        "endpoint": "/v1/images/edits",
+        "encoding": "multipart",
+        "parts": [
+          {
+            "name": "model",
+            "value": "sample-image-v1"
+          },
+          {
+            "name": "prompt",
+            "value": "露娜在月夜抬右手掀起半透明头纱。保留清晰指尖，减薄前景头纱。银蓝月光、细密礼服刺绣、眼睛可见，背景左上保留月轮。手腕自然，指尖与纱边接触，脸和指尖清晰。"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+            "filename": "locked-anchor.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "image[]",
+            "asset_sha": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+            "filename": "hand-pose.png",
+            "mime": "image/png"
+          },
+          {
+            "name": "size",
+            "value": "256x256"
+          },
+          {
+            "name": "n",
+            "value": "1"
+          }
+        ]
+      },
+      "expected_count": 1,
+      "status": "succeeded",
+      "created_at": "2026-01-01T10:45:00Z"
+    }
+  ],
+  "images": [
+    {
+      "id": "image-a1",
+      "slot_id": "veil",
+      "asset_sha": "9565595104d7998d90a1a1341d3346e0dfece7a62f5d3cd52f3a79b685dc9652",
+      "run_id": "run-a1",
+      "ordinal": 0,
+      "origin": "generated",
+      "review_state": "unreviewed",
+      "created_at": "2026-01-01T10:00:00Z"
+    },
+    {
+      "id": "image-a2",
+      "slot_id": "veil",
+      "asset_sha": "2604bf65786525091708c25f72206172ea59c8057d9cd8d2dab58c2659e07dc4",
+      "run_id": "run-a2",
+      "ordinal": 0,
+      "origin": "generated",
+      "review_state": "unreviewed",
+      "created_at": "2026-01-01T10:05:00Z"
+    },
+    {
+      "id": "image-a3",
+      "slot_id": "veil",
+      "asset_sha": "20a59b1f69f81ac52e01c29df7020a8ea48351718432fa21fc4a2f91670491f8",
+      "run_id": "run-a3",
+      "ordinal": 0,
+      "origin": "generated",
+      "review_state": "unreviewed",
+      "created_at": "2026-01-01T10:10:00Z"
+    },
+    {
+      "id": "image-a4",
+      "slot_id": "veil",
+      "asset_sha": "e612c70fd118b17ac145db3b1cbca89739f09bc27e4c50eeef88314469a2d81a",
+      "run_id": "run-a4",
+      "ordinal": 0,
+      "origin": "generated",
+      "review_state": "unreviewed",
+      "created_at": "2026-01-01T10:15:00Z"
+    },
+    {
+      "id": "image-b1",
+      "slot_id": "veil",
+      "asset_sha": "fa7417b77fbab96519022f548be185a1dc60dd49deace7a7ae545663f31fb243",
+      "run_id": "run-b1",
+      "ordinal": 0,
+      "origin": "generated",
+      "review_state": "rejected",
+      "created_at": "2026-01-01T10:20:00Z"
+    },
+    {
+      "id": "image-b2",
+      "slot_id": "veil",
+      "asset_sha": "9a1f4bff0fa8b60fe50bcba064dbdba7d384cd110409190176d42f6e8748c6c4",
+      "run_id": "run-b2",
+      "ordinal": 0,
+      "origin": "generated",
+      "review_state": "unreviewed",
+      "created_at": "2026-01-01T10:25:00Z"
+    },
+    {
+      "id": "image-b3",
+      "slot_id": "veil",
+      "asset_sha": "bb7d0957d461d182fe86296e9e1f2e630b745cbfa2a5f61b73e71250b2c1b455",
+      "run_id": "run-b3",
+      "ordinal": 0,
+      "origin": "generated",
+      "review_state": "shortlisted",
+      "created_at": "2026-01-01T10:30:00Z"
+    },
+    {
+      "id": "image-c1",
+      "slot_id": "veil",
+      "asset_sha": "044b59a07519d1310eff1c7ebc1f03047b667717269f6eece1c371d0520dd3f2",
+      "run_id": "run-c1",
+      "ordinal": 0,
+      "origin": "generated",
+      "review_state": "unreviewed",
+      "created_at": "2026-01-01T10:35:00Z"
+    },
+    {
+      "id": "image-c2",
+      "slot_id": "veil",
+      "asset_sha": "d2e8e0323202232aaa39f845bd758d076b08e22613062cbd6612e0d26659dc65",
+      "run_id": "run-c2",
+      "ordinal": 0,
+      "origin": "generated",
+      "review_state": "unreviewed",
+      "created_at": "2026-01-01T10:40:00Z"
+    },
+    {
+      "id": "image-c3",
+      "slot_id": "veil",
+      "asset_sha": "f6c58e32fcfa864a62c1cd19953ad9fd42d05ec3b6cc4d21973cfd6ff4ab8a0d",
+      "run_id": "run-c3",
+      "ordinal": 0,
+      "origin": "generated",
+      "review_state": "shortlisted",
+      "created_at": "2026-01-01T10:45:00Z"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "anno-face",
+      "image_id": "image-a2",
+      "author": "sample-user",
+      "actor_kind": "user",
+      "kind": "rect",
+      "created_at": "2026-01-01T10:50:00Z",
+      "w3c": {
+        "@context": "http://www.w3.org/ns/anno.jsonld",
+        "id": "anno-face",
+        "type": "Annotation",
+        "body": {
+          "type": "TextualBody",
+          "value": "下轮保留脸型，减轻眼前纱影。"
+        },
+        "target": {
+          "source": "image-a2",
+          "selector": {
+            "type": "FragmentSelector",
+            "conformsTo": "http://www.w3.org/TR/media-frags/",
+            "value": "xywh=pixel:96,100,58,57"
+          }
+        }
+      }
+    },
+    {
+      "id": "anno-hand",
+      "image_id": "image-b2",
+      "author": "sample-agent",
+      "actor_kind": "agent",
+      "kind": "point",
+      "created_at": "2026-01-01T10:50:00Z",
+      "w3c": {
+        "@context": "http://www.w3.org/ns/anno.jsonld",
+        "id": "anno-hand",
+        "type": "Annotation",
+        "body": {
+          "type": "TextualBody",
+          "value": "建议分开指尖，露出纱边接触点。"
+        },
+        "target": {
+          "source": "image-b2",
+          "selector": {
+            "type": "FragmentSelector",
+            "conformsTo": "http://www.w3.org/TR/media-frags/",
+            "value": "xywh=pixel:190,80,1,1"
+          }
+        }
+      }
+    },
+    {
+      "id": "anno-final",
+      "image_id": "image-c3",
+      "author": "sample-user",
+      "actor_kind": "user",
+      "kind": "whole",
+      "created_at": "2026-01-01T10:50:00Z",
+      "w3c": {
+        "@context": "http://www.w3.org/ns/anno.jsonld",
+        "id": "anno-final",
+        "type": "Annotation",
+        "body": {
+          "type": "TextualBody",
+          "value": "面部清晰、手势成立，定稿。"
+        },
+        "target": "image-c3"
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "images/locked-anchor.png",
+      "sha256": "8d9fa124c234a5500a0ad38df673685654006100bc1cfac747ddacb822e6a324",
+      "bytes": 3930,
+      "mime": "image/png",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "path": "images/hand-pose.png",
+      "sha256": "965d5b00c516963c1fcbbbc5a14b0d48b9997ae875e0fcc9d99b10efa6eb930d",
+      "bytes": 1896,
+      "mime": "image/png",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "path": "images/a1.png",
+      "sha256": "9565595104d7998d90a1a1341d3346e0dfece7a62f5d3cd52f3a79b685dc9652",
+      "bytes": 6814,
+      "mime": "image/png",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "path": "images/a2.png",
+      "sha256": "2604bf65786525091708c25f72206172ea59c8057d9cd8d2dab58c2659e07dc4",
+      "bytes": 6718,
+      "mime": "image/png",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "path": "images/a3.png",
+      "sha256": "20a59b1f69f81ac52e01c29df7020a8ea48351718432fa21fc4a2f91670491f8",
+      "bytes": 6657,
+      "mime": "image/png",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "path": "images/a4.png",
+      "sha256": "e612c70fd118b17ac145db3b1cbca89739f09bc27e4c50eeef88314469a2d81a",
+      "bytes": 6753,
+      "mime": "image/png",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "path": "images/b1.png",
+      "sha256": "fa7417b77fbab96519022f548be185a1dc60dd49deace7a7ae545663f31fb243",
+      "bytes": 6405,
+      "mime": "image/png",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "path": "images/b2.png",
+      "sha256": "9a1f4bff0fa8b60fe50bcba064dbdba7d384cd110409190176d42f6e8748c6c4",
+      "bytes": 6296,
+      "mime": "image/png",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "path": "images/b3.png",
+      "sha256": "bb7d0957d461d182fe86296e9e1f2e630b745cbfa2a5f61b73e71250b2c1b455",
+      "bytes": 6404,
+      "mime": "image/png",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "path": "images/c1.png",
+      "sha256": "044b59a07519d1310eff1c7ebc1f03047b667717269f6eece1c371d0520dd3f2",
+      "bytes": 6746,
+      "mime": "image/png",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "path": "images/c2.png",
+      "sha256": "d2e8e0323202232aaa39f845bd758d076b08e22613062cbd6612e0d26659dc65",
+      "bytes": 6660,
+      "mime": "image/png",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "path": "images/c3.png",
+      "sha256": "f6c58e32fcfa864a62c1cd19953ad9fd42d05ec3b6cc4d21973cfd6ff4ab8a0d",
+      "bytes": 6834,
+      "mime": "image/png",
+      "width": 256,
+      "height": 256
+    }
+  ]
+}

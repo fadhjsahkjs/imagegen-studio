@@ -1,0 +1,18 @@
+[Unit]
+Description=Imagegen Studio
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=imagegen-studio
+Group=imagegen-studio
+WorkingDirectory=/opt/imagegen-studio
+EnvironmentFile=/etc/imagegen-studio/studio.env
+ExecStart=/opt/imagegen-studio/.venv/bin/uvicorn imagegen_studio.server.app:create_app --factory --host ${STUDIO_BIND_HOST} --port ${STUDIO_PORT} --workers 1
+Restart=on-failure
+RestartSec=3
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

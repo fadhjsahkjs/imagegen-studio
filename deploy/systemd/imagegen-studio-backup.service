@@ -1,0 +1,14 @@
+[Unit]
+Description=Imagegen Studio SQLite and object backup
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=imagegen-studio
+Group=imagegen-studio
+WorkingDirectory=/opt/imagegen-studio
+EnvironmentFile=/etc/imagegen-studio/backup.env
+Environment=STUDIO_BACKUP_PYTHON=/opt/imagegen-studio/.venv/bin/python
+ExecStart=/usr/bin/bash /opt/imagegen-studio/deploy/backup/backup-restic.sh
+UMask=0077

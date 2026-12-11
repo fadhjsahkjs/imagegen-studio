@@ -1,0 +1,945 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Annotation": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "image_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Image Id",
+          "type": "string"
+        },
+        "author": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Author",
+          "type": "string"
+        },
+        "actor_kind": {
+          "enum": [
+            "user",
+            "agent"
+          ],
+          "title": "Actor Kind",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "whole",
+            "rect",
+            "point"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "w3c": {
+          "$ref": "#/$defs/WebAnnotation"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "image_id",
+        "author",
+        "actor_kind",
+        "kind",
+        "w3c",
+        "created_at"
+      ],
+      "title": "Annotation",
+      "type": "object"
+    },
+    "AnnotationBody": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "TextualBody",
+          "title": "Type",
+          "type": "string"
+        },
+        "value": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "value"
+      ],
+      "title": "AnnotationBody",
+      "type": "object"
+    },
+    "Branch": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Name",
+          "type": "string"
+        },
+        "slot_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Slot Id",
+          "type": "string"
+        },
+        "head_revision_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Head Revision Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "slot_id",
+        "head_revision_id"
+      ],
+      "title": "Branch",
+      "type": "object"
+    },
+    "Direction": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Name",
+          "type": "string"
+        },
+        "subject_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Subject Id",
+          "type": "string"
+        },
+        "status": {
+          "default": "active",
+          "enum": [
+            "active",
+            "rejected",
+            "final"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "subject_id"
+      ],
+      "title": "Direction",
+      "type": "object"
+    },
+    "EditLiteral": {
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "const": "/v1/images/edits",
+          "title": "Endpoint",
+          "type": "string"
+        },
+        "encoding": {
+          "const": "multipart",
+          "title": "Encoding",
+          "type": "string"
+        },
+        "parts": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              }
+            ]
+          },
+          "minItems": 3,
+          "title": "Parts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "endpoint",
+        "encoding",
+        "parts"
+      ],
+      "title": "EditLiteral",
+      "type": "object"
+    },
+    "GenerationLiteral": {
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "const": "/v1/images/generations",
+          "title": "Endpoint",
+          "type": "string"
+        },
+        "encoding": {
+          "const": "json",
+          "title": "Encoding",
+          "type": "string"
+        },
+        "body": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Body",
+          "type": "object"
+        }
+      },
+      "required": [
+        "endpoint",
+        "encoding",
+        "body"
+      ],
+      "title": "GenerationLiteral",
+      "type": "object"
+    },
+    "ImagePart": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "const": "image[]",
+          "title": "Name",
+          "type": "string"
+        },
+        "asset_sha": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Asset Sha",
+          "type": "string"
+        },
+        "filename": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Filename",
+          "type": "string"
+        },
+        "mime": {
+          "const": "image/png",
+          "title": "Mime",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "asset_sha",
+        "filename",
+        "mime"
+      ],
+      "title": "ImagePart",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "Named": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "Named",
+      "type": "object"
+    },
+    "Reference": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_sha": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Asset Sha",
+          "type": "string"
+        },
+        "role": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Role",
+          "type": "string"
+        },
+        "instruction": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Instruction",
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset_sha",
+        "role",
+        "instruction"
+      ],
+      "title": "Reference",
+      "type": "object"
+    },
+    "Revision": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "branch_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "seq": {
+          "exclusiveMinimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Parent Id"
+        },
+        "author": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Author",
+          "type": "string"
+        },
+        "intent": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Intent",
+          "type": "string"
+        },
+        "change_note": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Change Note",
+          "type": "string"
+        },
+        "prompt": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Prompt",
+          "type": "string"
+        },
+        "binding_status": {
+          "enum": [
+            "bound",
+            "needs_agent"
+          ],
+          "title": "Binding Status",
+          "type": "string"
+        },
+        "base_literal": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "json": "#/$defs/GenerationLiteral",
+                  "multipart": "#/$defs/EditLiteral"
+                },
+                "propertyName": "encoding"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/GenerationLiteral"
+                },
+                {
+                  "$ref": "#/$defs/EditLiteral"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Base Literal"
+        },
+        "refs": {
+          "items": {
+            "$ref": "#/$defs/Reference"
+          },
+          "title": "Refs",
+          "type": "array"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "branch_id",
+        "seq",
+        "parent_id",
+        "author",
+        "intent",
+        "change_note",
+        "prompt",
+        "binding_status",
+        "base_literal",
+        "refs",
+        "created_at"
+      ],
+      "title": "Revision",
+      "type": "object"
+    },
+    "Run": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "revision_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Revision Id",
+          "type": "string"
+        },
+        "literal": {
+          "discriminator": {
+            "mapping": {
+              "json": "#/$defs/GenerationLiteral",
+              "multipart": "#/$defs/EditLiteral"
+            },
+            "propertyName": "encoding"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/GenerationLiteral"
+            },
+            {
+              "$ref": "#/$defs/EditLiteral"
+            }
+          ],
+          "title": "Literal"
+        },
+        "expected_count": {
+          "exclusiveMinimum": 0,
+          "title": "Expected Count",
+          "type": "integer"
+        },
+        "status": {
+          "enum": [
+            "draft",
+            "pending_approval",
+            "queued",
+            "sent",
+            "succeeded",
+            "failed",
+            "unknown",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "revision_id",
+        "literal",
+        "expected_count",
+        "status",
+        "created_at"
+      ],
+      "title": "Run",
+      "type": "object"
+    },
+    "SeedFile": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Path",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "bytes": {
+          "exclusiveMinimum": 0,
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "mime": {
+          "const": "image/png",
+          "title": "Mime",
+          "type": "string"
+        },
+        "width": {
+          "exclusiveMinimum": 0,
+          "title": "Width",
+          "type": "integer"
+        },
+        "height": {
+          "exclusiveMinimum": 0,
+          "title": "Height",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "sha256",
+        "bytes",
+        "mime",
+        "width",
+        "height"
+      ],
+      "title": "SeedFile",
+      "type": "object"
+    },
+    "SeedImage": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "slot_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Slot Id",
+          "type": "string"
+        },
+        "asset_sha": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Asset Sha",
+          "type": "string"
+        },
+        "run_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "ordinal": {
+          "minimum": 0,
+          "title": "Ordinal",
+          "type": "integer"
+        },
+        "origin": {
+          "enum": [
+            "generated",
+            "reconciled",
+            "imported"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "review_state": {
+          "default": "unreviewed",
+          "enum": [
+            "unreviewed",
+            "shortlisted",
+            "rejected"
+          ],
+          "title": "Review State",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "slot_id",
+        "asset_sha",
+        "run_id",
+        "ordinal",
+        "origin",
+        "created_at"
+      ],
+      "title": "SeedImage",
+      "type": "object"
+    },
+    "Selector": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "FragmentSelector",
+          "title": "Type",
+          "type": "string"
+        },
+        "conformsTo": {
+          "const": "http://www.w3.org/TR/media-frags/",
+          "title": "Conformsto",
+          "type": "string"
+        },
+        "value": {
+          "pattern": "^xywh=pixel:\\d+,\\d+,[1-9]\\d*,[1-9]\\d*$",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "conformsTo",
+        "value"
+      ],
+      "title": "Selector",
+      "type": "object"
+    },
+    "Slot": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Name",
+          "type": "string"
+        },
+        "direction_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Direction Id",
+          "type": "string"
+        },
+        "approval_required": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Approval Required"
+        },
+        "batch_approval_threshold": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Batch Approval Threshold"
+        },
+        "final_image_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Final Image Id"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "direction_id"
+      ],
+      "title": "Slot",
+      "type": "object"
+    },
+    "Subject": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Name",
+          "type": "string"
+        },
+        "project_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "approval_required": {
+          "default": false,
+          "title": "Approval Required",
+          "type": "boolean"
+        },
+        "batch_approval_threshold": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Batch Approval Threshold"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "project_id"
+      ],
+      "title": "Subject",
+      "type": "object"
+    },
+    "Target": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Source",
+          "type": "string"
+        },
+        "selector": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Selector"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "Target",
+      "type": "object"
+    },
+    "TextPart": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Name",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "title": "TextPart",
+      "type": "object"
+    },
+    "WebAnnotation": {
+      "additionalProperties": false,
+      "properties": {
+        "@context": {
+          "const": "http://www.w3.org/ns/anno.jsonld",
+          "title": "@Context",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "type": {
+          "const": "Annotation",
+          "title": "Type",
+          "type": "string"
+        },
+        "body": {
+          "$ref": "#/$defs/AnnotationBody"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/Target"
+            }
+          ],
+          "title": "Target"
+        }
+      },
+      "required": [
+        "@context",
+        "id",
+        "type",
+        "body",
+        "target"
+      ],
+      "title": "WebAnnotation",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "description": {
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Description",
+      "type": "string"
+    },
+    "projects": {
+      "items": {
+        "$ref": "#/$defs/Named"
+      },
+      "title": "Projects",
+      "type": "array"
+    },
+    "subjects": {
+      "items": {
+        "$ref": "#/$defs/Subject"
+      },
+      "title": "Subjects",
+      "type": "array"
+    },
+    "directions": {
+      "items": {
+        "$ref": "#/$defs/Direction"
+      },
+      "title": "Directions",
+      "type": "array"
+    },
+    "slots": {
+      "items": {
+        "$ref": "#/$defs/Slot"
+      },
+      "title": "Slots",
+      "type": "array"
+    },
+    "branches": {
+      "items": {
+        "$ref": "#/$defs/Branch"
+      },
+      "title": "Branches",
+      "type": "array"
+    },
+    "revisions": {
+      "items": {
+        "$ref": "#/$defs/Revision"
+      },
+      "title": "Revisions",
+      "type": "array"
+    },
+    "runs": {
+      "items": {
+        "$ref": "#/$defs/Run"
+      },
+      "title": "Runs",
+      "type": "array"
+    },
+    "images": {
+      "items": {
+        "$ref": "#/$defs/SeedImage"
+      },
+      "title": "Images",
+      "type": "array"
+    },
+    "annotations": {
+      "items": {
+        "$ref": "#/$defs/Annotation"
+      },
+      "title": "Annotations",
+      "type": "array"
+    },
+    "files": {
+      "items": {
+        "$ref": "#/$defs/SeedFile"
+      },
+      "title": "Files",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "description",
+    "projects",
+    "subjects",
+    "directions",
+    "slots",
+    "branches",
+    "revisions",
+    "runs",
+    "images",
+    "annotations",
+    "files"
+  ],
+  "title": "SeedManifest",
+  "type": "object"
+}

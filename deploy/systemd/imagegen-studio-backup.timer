@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Imagegen Studio backup
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+Unit=imagegen-studio-backup.service
+
+[Install]
+WantedBy=timers.target
