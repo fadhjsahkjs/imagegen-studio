@@ -1,4 +1,4 @@
-ALTER TABLE import_batches ADD COLUMN report_json TEXT CHECK (json_valid(report_json));
+ALTER TABLE import_batches ADD COLUMN report_json TEXT CHECK (report_json IS NULL OR json_valid(report_json));
 
 ALTER TABLE import_records ADD COLUMN entity_kind TEXT;
 ALTER TABLE import_records ADD COLUMN entity_id TEXT;

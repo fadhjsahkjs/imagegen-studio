@@ -62,7 +62,7 @@ def test_incremental_roi_migration_preserves_existing_assets(tmp_path):
         db.execute("""INSERT INTO assets (sha256, bytes, mime, ext, rel_path, width, height)
                       VALUES (?, 120, 'image/png', '.png', 'objects/aa/sample', 10, 20)""", (sha,))
         db.execute("INSERT INTO asset_tags VALUES (?, '锁定锚点')", (sha,))
-    assert migrate(path) == migrate(path) == 3
+    assert migrate(path) == migrate(path) == 4
     with closing(connect(path)) as db:
         row = dict(db.execute("SELECT * FROM assets").fetchone())
         assert (row["sha256"], row["width"], row["height"], row["face_roi_json"]) == (sha, 10, 20, None)

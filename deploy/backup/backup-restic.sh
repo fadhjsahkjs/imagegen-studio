@@ -15,4 +15,9 @@ fi
 "$python_bin" -m imagegen_studio.backup "${snapshot_args[@]}" >/dev/null
 
 cd "$work"
-restic backup --tag imagegen-studio --group-by host,tags snapshot
+backup_args=(--tag imagegen-studio)
+backup_help=$(restic backup --help)
+if [[ $backup_help == *--group-by* ]]; then
+  backup_args+=(--group-by host,tags)
+fi
+restic backup "${backup_args[@]}" snapshot

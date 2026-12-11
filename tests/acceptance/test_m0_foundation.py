@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import sqlite3
@@ -21,6 +22,7 @@ from PIL import Image
 
 from imagegen_studio.cli.main import cli
 from imagegen_studio.config import Settings
+from imagegen_studio.db import migrator
 from imagegen_studio.db.connection import connect
 from imagegen_studio.fake_gateway import running_gateway
 from imagegen_studio.git_sync import session_start_sync
@@ -64,7 +66,7 @@ def test_server_initializes_storage_and_recovers_only_sent_runs(tmp_path):
         response = client.get("/api/v1/health")
         assert response.status_code == 200
         assert response.json() == {
-            "ok": True, "schema_version": 3, "journal_mode": "wal",
+            "ok": True, "schema_version": 4, "journal_mode": "wal",
             "foreign_keys": 1, "recovered_sent_runs": 0, "scheduler_enabled": False,
         }
         assert settings.db_path.is_file()
@@ -110,7 +112,7 @@ def test_server_initializes_storage_and_recovers_only_sent_runs(tmp_path):
 
     with studio_client(settings) as client:
         health = client.get("/api/v1/health").json()
-        assert health["schema_version"] == 3
+        assert health["schema_version"] == 4
         assert health["recovered_sent_runs"] == 1
         with closing(connect(settings.db_path)) as db:
             records = {row["id"]: row for row in db.execute("SELECT * FROM runs")}
@@ -127,6 +129,208 @@ def test_server_initializes_storage_and_recovers_only_sent_runs(tmp_path):
 
     with studio_client(settings) as client:
         assert client.get("/api/v1/health").json()["recovered_sent_runs"] == 0
+
+
+def test_nullable_json_checks_allow_sql_null(tmp_path):
+    path = tmp_path / "studio.sqlite"
+    assert migrator.migrate(path) == 4
+    nullable_checks = set()
+    with closing(connect(path)) as db:
+        for table, sql in db.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table'"):
+            columns = db.execute("SELECT * FROM pragma_table_info(?)", (table,))
+            required = {column["name"] for column in columns if column["notnull"]}
+            for check in re.finditer(r"\bjson_valid\s*\(\s*(\w+)\s*\)", sql, re.IGNORECASE):
+                column = check[1]
+                if column not in required:
+                    guard = rf"\bCHECK\s*\(\s*{column}\s+IS\s+NULL\s+OR\s*$"
+                    assert re.search(guard, sql[:check.start()], re.IGNORECASE), (table, column, sql)
+                    nullable_checks.add((table, column))
+    assert {
+        ("assets", "face_roi_json"),
+        ("revisions", "base_literal_json"),
+        ("attempts", "response_archive_json"),
+        ("attempts", "usage_json"),
+        ("operations", "report_json"),
+        ("import_batches", "report_json"),
+        ("import_records", "evidence_json"),
+    } <= nullable_checks
+
+
+def migrate_with_historical_package(path, tmp_path, monkeypatch, version):
+    package = tmp_path / "historical-package"
+    migrations = package / "migrations"
+    migrations.mkdir(parents=True)
+    for script in sorted((ROOT / "src/imagegen_studio/db/migrations").glob("*.sql"))[:version]:
+        sql = script.read_text(encoding="utf-8")
+        if script.name == "0003_import_metadata.sql":
+            # Reproduce the constraint already installed on version 3 databases.
+            sql = sql.replace("report_json IS NULL OR json_valid(report_json)", "json_valid(report_json)")
+        (migrations / script.name).write_text(sql, encoding="utf-8")
+    with monkeypatch.context() as patch:
+        patch.setattr(migrator, "files", lambda _: package)
+        assert migrator.migrate(path) == version
+
+
+@pytest.fixture
+def version_three_library(tmp_path, monkeypatch):
+    settings = Settings(data_dir=tmp_path / "studio", user_token="local-test-token", disable_scheduler=True)
+    settings.db_path.parent.mkdir(parents=True)
+    migrate_with_historical_package(settings.db_path, tmp_path, monkeypatch, 3)
+    with closing(connect(settings.db_path)) as db:
+        assets = []
+        for source in sorted((SAMPLE / "images").glob("*.png"))[:6]:
+            data = source.read_bytes()
+            sha = hashlib.sha256(data).hexdigest()
+            relative = f"objects/{sha[:2]}/{sha[2:]}"
+            target = settings.data_dir / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            db.execute("""INSERT INTO assets (sha256, bytes, mime, width, height, rel_path, ext)
+                VALUES (?, ?, 'image/png', 256, 256, ?, '.png')""", (sha, len(data), relative))
+            assets.append(sha)
+        literal = json.dumps({"endpoint": GENERATIONS, "encoding": "json",
+                              "body": {"model": "sample", "prompt": "moonlight", "n": 1}})
+        db.executescript("""
+            INSERT INTO projects (id, name) VALUES ('p', 'Project');
+            INSERT INTO subjects (id, project_id, name) VALUES ('sub', 'p', 'Subject');
+            INSERT INTO directions (id, subject_id, name) VALUES ('d', 'sub', 'Direction');
+            INSERT INTO slots (id, direction_id, name) VALUES ('s', 'd', 'Slot');
+            INSERT INTO branches (id, slot_id, name) VALUES ('b', 's', 'main');
+        """)
+        db.executemany("""INSERT INTO revisions
+            (rowid, id, branch_id, seq, parent_id, author, intent, change_note, prompt, base_literal_json, binding_status)
+            VALUES (?, ?, 'b', ?, ?, 'user', 'illustration', 'moon phase', 'moonlight', ?, 'bound')""",
+            [(7, "r1", 1, None, literal), (22, "r2", 2, "r1", literal)])
+        db.executescript("""
+            UPDATE branches SET head_revision_id = 'r2' WHERE id = 'b';
+            INSERT INTO requests (id, type, slot_id, revision_id) VALUES ('q', 'generate', 's', 'r2');
+        """)
+        args = (literal, hashlib.sha256(literal.encode()).hexdigest(), GENERATIONS)
+        db.executemany("""INSERT INTO runs
+            (id, revision_id, request_id, literal_json, literal_hash, endpoint, model_key, expected_count, status)
+            VALUES (?, ?, ?, ?, ?, ?, 'sample', 1, ?)""",
+            [("generated", "r1", None, *args, "succeeded"), ("draft", "r2", "q", *args, "draft")])
+        db.executescript("""
+            INSERT INTO attempts (rowid, run_id, ordinal, request_archive_json, response_archive_json,
+                status_code, elapsed_ms, usage_json, policy_snapshot_json)
+                VALUES (14, 'generated', 0, '{}', '{"data":[1]}', 200, 120, '{"images":1}', '{}');
+            INSERT INTO operations (rowid, id, slot_id, kind, status, report_json, author)
+                VALUES (17, 'edit', 's', 'retouch', 'succeeded', '{"tool":"editor"}', 'user');
+            INSERT INTO import_batches (rowid, id, source, manifest_sha, status, report_json)
+                VALUES (23, 'batch', 'archive', 'manifest', 'applied', '{"images":1}');
+        """)
+        db.execute("INSERT INTO revision_refs VALUES ('r2', 0, ?, 'reference', 'Retain lighting')", (assets[0],))
+        db.execute("""INSERT INTO images (id, slot_id, asset_sha, run_id, origin, import_branch_id)
+            VALUES ('original', 's', ?, 'generated', 'generated', 'b')""", (assets[0],))
+        db.execute("""INSERT INTO images (id, slot_id, asset_sha, operation_id, origin)
+            VALUES ('derived', 's', ?, 'edit', 'derived')""", (assets[1],))
+        db.execute("INSERT INTO operation_inputs VALUES ('edit', 0, ?, 'original', 'source')", (assets[0],))
+        db.execute("""INSERT INTO import_records
+            (id, batch_id, source, source_key, asset_sha, image_id, evidence_json, entity_kind, entity_id)
+            VALUES (42, 'batch', 'archive', 'original.png', ?, 'original', '{"legacy":true}', 'image', 'original')""",
+            (assets[0],))
+        db.execute("""INSERT INTO legacy_index (batch_id, source, rel_path, asset_sha, preview_sha)
+            VALUES ('batch', 'archive', 'original.png', ?, ?)""", (assets[0], assets[2]))
+        db.executescript("""
+            UPDATE slots SET final_image_id = 'derived' WHERE id = 's';
+            INSERT INTO slot_final_history (slot_id, image_id, author, import_batch_id)
+                VALUES ('s', 'derived', 'user', 'batch');
+        """)
+    return settings, assets
+
+
+def test_version_three_upgrade_preserves_library_and_allows_nullable_writes(version_three_library):
+    settings, assets = version_three_library
+    index_sql = "SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'index' ORDER BY name"
+    with closing(connect(settings.db_path)) as db:
+        tables = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        old_rows = {table: db.execute(f'SELECT rowid, * FROM "{table}" ORDER BY rowid').fetchall()
+                    for table in tables}
+        old_fks = {table: db.execute("SELECT * FROM pragma_foreign_key_list(?)", (table,)).fetchall()
+                   for table in tables}
+        old_indexes = db.execute(index_sql).fetchall()
+        old_objects = {row[0]: (settings.data_dir / row[0]).read_bytes()
+                       for row in db.execute("SELECT rel_path FROM assets")}
+        assert [row["version"] for row in old_rows["schema_migrations"]] == [1, 2, 3]
+        assert len(old_objects) == 6
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+    assert migrator.migrate(settings.db_path) == 4
+    with closing(connect(settings.db_path)) as db:
+        actual_tables = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        assert sorted(actual_tables) == sorted(tables)
+        for table, previous in old_rows.items():
+            actual = db.execute(f'SELECT rowid, * FROM "{table}" ORDER BY rowid').fetchall()
+            if table == "schema_migrations":
+                migration = actual.pop()
+                assert (migration["version"], migration["name"]) == (4, "0004_nullable_json_checks.sql")
+            assert actual == previous, table
+            assert db.execute("SELECT * FROM pragma_foreign_key_list(?)", (table,)).fetchall() == old_fks[table]
+        assert db.execute(index_sql).fetchall() == old_indexes
+        assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+    assert {path: (settings.data_dir / path).read_bytes() for path in old_objects} == old_objects
+
+    with studio_client(settings) as client:
+        response = client.post("/api/v1/operations/import", json={
+            "slot_id": "s", "kind": "retouch", "output_asset_sha": assets[3],
+            "inputs": [{"asset_sha": assets[0], "image_id": "original"}],
+        }, headers={"Authorization": f"Bearer {settings.user_token}"})
+        assert response.status_code == 201, response.text
+        imported = response.json()
+        assert imported["image"]["asset_sha"] == assets[3]
+        assert imported["final_image_id"] == "derived"
+
+    with closing(connect(settings.db_path)) as db:
+        operation = db.execute("SELECT report_json FROM operations WHERE id = ?",
+                               (imported["operation_id"],)).fetchone()
+        assert tuple(operation) == (None,)
+        db.executescript("""
+            INSERT INTO attempts (run_id, ordinal, request_archive_json, policy_snapshot_json)
+                VALUES ('draft', 0, '{}', '{}');
+            INSERT INTO revisions (id, branch_id, seq, parent_id, author, intent, change_note, prompt)
+                VALUES ('r3', 'b', 3, 'r2', 'agent', 'illustration', 'review', 'moonlight');
+            INSERT INTO import_batches (id, source, manifest_sha) VALUES ('pending', 'archive', 'new');
+            INSERT INTO import_records (batch_id, source, source_key) VALUES ('pending', 'archive', 'pending.png');
+        """)
+        attempt = db.execute("SELECT response_archive_json, usage_json FROM attempts WHERE run_id = 'draft'").fetchone()
+        assert tuple(attempt) == (None, None)
+        assert db.execute("SELECT base_literal_json FROM revisions WHERE id = 'r3'").fetchone()[0] is None
+        assert db.execute("SELECT report_json FROM import_batches WHERE id = 'pending'").fetchone()[0] is None
+        assert db.execute("SELECT evidence_json FROM import_records WHERE batch_id = 'pending'").fetchone()[0] is None
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+            db.execute("UPDATE revisions SET base_literal_json = 'invalid JSON' WHERE id = 'r3'")
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+def test_version_two_upgrade_keeps_existing_import_batch(tmp_path, monkeypatch):
+    path = tmp_path / "studio.sqlite"
+    migrate_with_historical_package(path, tmp_path, monkeypatch, 2)
+    with closing(connect(path)) as db:
+        db.execute("INSERT INTO import_batches (id, source, manifest_sha) VALUES ('batch', 'archive', 'manifest')")
+    assert migrator.migrate(path) == 4
+    with closing(connect(path)) as db:
+        assert tuple(db.execute("SELECT id, source, manifest_sha, report_json FROM import_batches").fetchone()) == (
+            "batch", "archive", "manifest", None,
+        )
+
+
+def test_migration_rolls_back_on_foreign_key_violation(version_three_library):
+    settings, _ = version_three_library
+    with closing(connect(settings.db_path)) as db:
+        db.execute("PRAGMA foreign_keys = OFF")
+        db.execute("UPDATE import_records SET batch_id = 'missing' WHERE id = 42")
+        old_schema = db.execute("SELECT * FROM sqlite_master ORDER BY name").fetchall()
+
+    with pytest.raises(sqlite3.IntegrityError, match="Foreign key check failed: import_records"):
+        migrator.migrate(settings.db_path)
+
+    with closing(connect(settings.db_path)) as db:
+        assert db.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0] == 3
+        assert db.execute("SELECT * FROM sqlite_master ORDER BY name").fetchall() == old_schema
+        assert db.execute("SELECT batch_id FROM import_records WHERE id = 42").fetchone()[0] == "missing"
+        db.execute("UPDATE import_records SET batch_id = 'batch' WHERE id = 42")
+    assert migrator.migrate(settings.db_path) == 4
 
 
 def test_settings_cli_and_authentication(tmp_path):
