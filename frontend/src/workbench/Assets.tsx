@@ -3,6 +3,7 @@ import { api, assetUrl, message, useResource, write, type Asset, type AssetUses 
 import { Link, Notice, ShortId } from "../ui";
 import { Icon } from "../icons";
 import { MediumSurface, OriginalSurface, type Region } from "./ImageSurfaces";
+import { CopyPreview } from "../CopyPreview";
 
 const anchor = "锁定锚点";
 const tagName = (tag: string) => tag === "locked_anchor" ? anchor : tag;
@@ -136,6 +137,7 @@ function AssetDetail({ sha, markInitially, onClose, onChanged }: {
     <div className="canvas-heading"><h2>资产详情</h2><button className="quiet" onClick={onClose}><Icon name="close" />关闭详情</button></div>
     <Notice error={error || asset.error} loading={asset.loading && !item} />
     {item && <>
+      {image && <CopyPreview sha={sha} />}
       {image && (mark ? <>
         <p className="meta">拖拽框选脸部后保存</p>
         <div className="inspection-stack">

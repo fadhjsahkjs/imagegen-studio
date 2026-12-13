@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "imagegen-studio"
-version = "0.1.0"
+dynamic = ["version"]
 description = "A single-user image generation workbench"
 requires-python = ">=3.11"
 dependencies = [
@@ -25,6 +25,9 @@ test = [
 
 [project.scripts]
 art = "imagegen_studio.cli.main:cli"
+
+[tool.setuptools.dynamic]
+version = {attr = "imagegen_studio.__version__"}
 
 [tool.setuptools.packages.find]
 where = ["src"]

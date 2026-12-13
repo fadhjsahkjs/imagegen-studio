@@ -2,6 +2,7 @@ import { useCallback, useRef, useState, type FormEvent, type RefObject } from "r
 import { apiRoot, assetUrl, message, post, write, type Annotation, type FFTReport, type WorkImage } from "../api";
 import { authorTone, Notice } from "../ui";
 import { Icon } from "../icons";
+import { CopyPreview, previewCopyEdge } from "../CopyPreview";
 import { MediumSurface, OriginalSurface, type Mode, type PixelViewport, type Region } from "./ImageSurfaces";
 
 const modes: Record<Mode, string> = { whole: "整图批注", rect: "框选批注", point: "钉点批注" };
@@ -25,6 +26,14 @@ export function InspectImage({ image, slotId, annotations, highlight, onHighligh
   const [status, setStatus] = useState("");
   const [report, setReport] = useState<FFTReport>();
   const input = useRef<HTMLTextAreaElement>(null);
+  const copyDialog = useRef<HTMLDialogElement>(null);
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  function showOriginal() {
+    setCopyFailed(false);
+    setCopyOpen(true);
+    copyDialog.current?.showModal();
+  }
   const region = useCallback((value: Region) => {
     setPending(value); input.current?.focus({ preventScroll: true });
   }, []);
@@ -54,6 +63,8 @@ export function InspectImage({ image, slotId, annotations, highlight, onHighligh
       <button aria-label={original ? "返回中图" : "1:1 原像素精审"} aria-pressed={original} onClick={() => onOriginal(!original)}>
         <Icon name="pixels" />{original ? "返回中图" : "1:1 原像素"}</button>
       <button aria-pressed={showMarks} onClick={() => setShowMarks(!showMarks)}><Icon name="eye" />显示框</button>
+      <CopyPreview sha={image.asset_sha} />
+      <button onClick={showOriginal} title="打开无批注的原图，用浏览器右键复制"><Icon name="copy" />右键复制原图</button>
       <label className="inline-field inspection-background">底色<select value={background} onChange={(event) => setBackground(event.target.value)}>
         <option value="charcoal">暗炭</option><option value="gray">中灰</option><option value="checker">棋盘格</option>
       </select></label>
@@ -66,7 +77,25 @@ export function InspectImage({ image, slotId, annotations, highlight, onHighligh
       })}><Icon name="fft" />FFT 频谱</button>
       <a className="button quiet" aria-label="导出含元数据 PNG" title="导出含元数据 PNG" href={`${apiRoot}/images/${image.id}/export.png`} download><Icon name="download" />导出 PNG</a>
     </div>
-    <div className="inspection-stack" data-surface={background} aria-label="精审">
+    <dialog className="viewer original-copy" ref={copyDialog} aria-label="无批注原图" onClose={() => setCopyOpen(false)}>
+      <div className="viewer-bar">
+        <span className="meta">原图 {image.width} × {image.height} · 压缩图长边最多 {previewCopyEdge} 像素</span>
+        {copyOpen && <CopyPreview sha={image.asset_sha} />}
+        <a className="button" href={assetUrl(image.asset_sha, "content")} download>下载原图</a>
+        <button autoFocus onClick={() => copyDialog.current?.close()}>关闭</button>
+      </div>
+      {copyOpen && !copyFailed && <img src={assetUrl(image.asset_sha, "content")} alt="无批注原图" onError={() => setCopyFailed(true)} />}
+      {copyFailed && <p role="alert">原图加载失败，请关闭后重试。</p>}
+    </dialog>
+    <div className="inspection-stack" data-surface={background} aria-label="精审" onContextMenuCapture={(event) => {
+      const target = event.target;
+      if (!(target instanceof Element) || target instanceof HTMLImageElement || target.closest("button, a")) return;
+      if (target.closest(".original-viewport, .annotation-surface")) {
+        event.preventDefault();
+        event.stopPropagation();
+        showOriginal();
+      }
+    }}>
       <MediumSurface image={image} mode={mode} pending={pending} annotations={showMarks ? annotations : []}
         highlight={highlight} onRegion={region} onHighlight={onHighlight} />
       {original && <OriginalSurface image={image} mode={mode} pending={pending} annotations={showMarks ? annotations : []}
@@ -94,10 +123,12 @@ export function InspectImage({ image, slotId, annotations, highlight, onHighligh
       const form = new FormData(event.currentTarget);
       void act(async () => {
         await post("/requests", { type: "review", slot_id: slotId, revision_id: image.revision_id,
-          selected_image_ids: [image.id], question: form.get("question"), blind: form.has("blind") });
+          selected_image_ids: [image.id], question: form.get("question"), blind: form.has("blind"),
+          assigned_to: String(form.get("assigned_to") || "").trim() || null });
         setTool(null); await onReviewRequest();
       });
     }}><label>审图问题<textarea name="question" required /></label>
+      <label>指定审图对象<input name="assigned_to" placeholder="可选，仅作交接提示" /></label>
       <label className="check-field"><input name="blind" type="checkbox" />盲审</label>
       <div className="actions"><button className="primary" disabled={busy}>创建审图待办</button></div>
     </form>}
@@ -154,12 +185,14 @@ export function AnnotationList({ image, items, highlight, onHighlight, onChanged
   return <div className="drawer-body">
     <Notice error={error} />
     {(["user", "agent"] as const).map((actor) => <section className="annotation-group" key={actor}>
-      <h3>{actor === "user" ? "用户决定" : "agent 建议"}</h3>
+      <h3>{actor === "user" ? "用户决定" : "模型建议与代记"}</h3>
       {!items.some((item) => item.actor_kind === actor) && <p className="meta">暂无批注</p>}
       {items.filter((item) => item.actor_kind === actor).map((item) => <article className={highlight === item.id ? "highlight" : ""}
         data-author={authorTone(item.author, actor)} data-actor={actor}
         data-annotation-id={item.id} data-adopted-from={item.adopted_from ?? undefined} key={item.id}>
-        <button className="annotation-link" onClick={() => onHighlight(item.id)}>#{item.number} · {item.author} · {modes[item.kind]}</button>
+        <button className="annotation-link" onClick={() => onHighlight(item.id)}>#{item.number} · {[item.author, item.agent_model, modes[item.kind]].filter(Boolean).join(" · ")}</button>
+        {actor === "agent" && item.note_source === "user_feedback" && <span className="badge">代记用户反馈</span>}
+        {actor === "agent" && item.note_source === "user_decision" && <span className="badge">代记用户决定</span>}
         <p className="literal-value">{item.text}</p>
         <div className="badges">
           <span className="badge">{item.resolved_at ? "已解决" : "未解决"}</span>

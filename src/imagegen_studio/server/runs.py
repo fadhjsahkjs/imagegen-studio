@@ -11,18 +11,19 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import AliasChoices, BaseModel, Field
 
 from .assets import Sha
-from .auth import ActorKind, require_actor, require_user
+from .auth import ActorKind, Contributor, require_actor, require_user
 from .common import conflict, database, encode, invalid, missing, new_id, now
 from .hierarchy import main_branch
 
 router = APIRouter(dependencies=[Depends(require_actor)])
 Actor = Annotated[ActorKind, Depends(require_actor)]
-TERMINAL = {"succeeded", "failed", "unknown", "cancelled"}
+WAITING_ON_SCHEDULER = {"queued", "sent"}
 RunStatus = Literal["draft", "pending_approval", "queued", "sent", "succeeded", "failed", "unknown", "cancelled"]
 GENERATIONS = "/v1/images/generations"
 EDITS = "/v1/images/edits"
 RUN_QUERY = """
-    SELECT r.*, v.branch_id, b.slot_id,
+    SELECT r.*, v.branch_id, b.slot_id, v.seq AS revision_seq, b.name AS branch_name,
+        (SELECT name FROM slots WHERE id = b.slot_id) AS slot_name,
         (SELECT elapsed_ms FROM attempts WHERE run_id = r.id ORDER BY ordinal DESC LIMIT 1) AS elapsed_ms
     FROM runs r JOIN revisions v ON v.id = r.revision_id
     JOIN branches b ON b.id = v.branch_id
@@ -35,7 +36,7 @@ class RefInput(BaseModel):
     instruction: str = ""
 
 
-class RevisionInput(BaseModel):
+class RevisionInput(Contributor):
     branch_id: str | None = None
     slot_id: str | None = None
     expected_head: str | None = None
@@ -53,7 +54,7 @@ class SubmissionInput(RevisionInput):
     request_id: str | None = None
 
 
-class RunInput(BaseModel):
+class RunInput(Contributor):
     revision_id: str
     literal: dict | None = None
     draft: bool = False
@@ -166,7 +167,10 @@ def insert_revision(db, settings, data: RevisionInput, actor):
         raise conflict("分支已有新修订", {"head_revision_id": head})
     parent = data.parent_id if "parent_id" in data.model_fields_set else head
     if parent is not None:
-        revision_detail(db, parent)
+        source = revision_detail(db, parent)
+        if not db.execute("SELECT 1 FROM branches WHERE id = ? AND slot_id = ?",
+                          (source["branch_id"], branch["slot_id"])).fetchone():
+            raise invalid("来源修订属于另一个版位")
     literal = submission_literal(data)
     refs = [ref.asset_sha for ref in data.refs]
     if literal is not None:
@@ -176,12 +180,13 @@ def insert_revision(db, settings, data: RevisionInput, actor):
             require_image(db, settings, sha)
     seq = db.execute("SELECT COALESCE(max(seq), 0) + 1 FROM revisions WHERE branch_id = ?", (branch_id,)).fetchone()[0]
     revision_id = new_id()
+    author, agent_model = data.credit(actor)
     db.execute("""
         INSERT INTO revisions (id, branch_id, seq, parent_id, author, intent, change_note, prompt,
-                               base_literal_json, binding_status)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, (revision_id, branch_id, seq, parent, actor, data.intent, data.change_note, data.prompt,
-          encode(literal) if literal is not None else None, "bound" if literal is not None else "needs_agent"))
+                               base_literal_json, binding_status, agent_model)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (revision_id, branch_id, seq, parent, author, data.intent, data.change_note, data.prompt,
+          encode(literal) if literal is not None else None, "bound" if literal is not None else "needs_agent", agent_model))
     db.executemany("INSERT INTO revision_refs VALUES (?, ?, ?, ?, ?)", [
         (revision_id, index, ref.asset_sha, ref.role, ref.instruction) for index, ref in enumerate(data.refs)
     ])
@@ -201,7 +206,13 @@ def approval_status(db, branch_id, count):
     return "queued"
 
 
-def create_run(db, settings, revision, literal, draft, request_id):
+def require_active_branch(db, branch_id):
+    if not db.execute("SELECT 1 FROM branches WHERE id = ? AND archived_at IS NULL", (branch_id,)).fetchone():
+        raise conflict("分支已归档，请先恢复再发图")
+
+
+def create_run(db, settings, revision, literal, draft, request_id, credit=None):
+    require_active_branch(db, revision["branch_id"])
     if request_id is not None:
         from .requests import require_unbound_request
 
@@ -216,16 +227,18 @@ def create_run(db, settings, revision, literal, draft, request_id):
     status = "draft" if draft else approval_status(db, revision["branch_id"], count)
     db.execute("""
         INSERT INTO runs (id, revision_id, request_id, literal_json, literal_hash, endpoint, model_key,
-                          expected_count, status, submitted_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                          expected_count, status, submitted_at, submitted_by, agent_model)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (run_id, revision["id"], request_id, raw, hashlib.sha256(raw.encode()).hexdigest(),
-          literal["endpoint"], model, count, status, None if draft else now()))
+          literal["endpoint"], model, count, status, None if draft else now(),
+          *(credit or (revision["author"], revision.get("agent_model")))))
     if not draft:
-        complete_request(db, request_id, run_id)
+        record_dispatch(db, request_id, run_id)
     return run_detail(db, run_id)
 
 
-def complete_request(db, request_id, run_id):
+def record_dispatch(db, request_id, run_id):
+    # requests tracks the handoff. All user-facing progress is read from request_progress.
     if request_id is not None:
         db.execute("""UPDATE requests SET status = 'done', result_ref = ?, finished_at = COALESCE(finished_at, ?)
                       WHERE id = ? AND status IN ('open', 'done')""", (run_id, now(), request_id))
@@ -309,7 +322,7 @@ def submit_new(data: SubmissionInput, request: Request, actor: Actor):
                     if ("refs" in data.model_fields_set and
                             [ref.asset_sha for ref in data.refs] != [ref["asset_sha"] for ref in target_revision["refs"]]):
                         raise invalid("配方参考图顺序与委托修订不一致")
-                    return create_run(db, settings, target_revision, literal, data.draft, data.request_id)
+                    return create_run(db, settings, target_revision, literal, data.draft, data.request_id, data.credit(actor))
             if not data.branch_id and not data.slot_id:
                 data = data.model_copy(update={"slot_id": task["slot_id"]})
         revision = insert_revision(db, settings, data, actor)
@@ -317,10 +330,10 @@ def submit_new(data: SubmissionInput, request: Request, actor: Actor):
 
 
 @router.post("/runs", status_code=201)
-def add_run(data: RunInput, request: Request):
+def add_run(data: RunInput, request: Request, actor: Actor):
     with database(request, write=True) as db:
         revision = revision_detail(db, data.revision_id)
-        return create_run(db, request.app.state.settings, revision, data.literal, data.draft, data.request_id)
+        return create_run(db, request.app.state.settings, revision, data.literal, data.draft, data.request_id, data.credit(actor))
 
 
 def replace_prompt(literal, prompt):
@@ -359,7 +372,7 @@ def edit_slot(slot_id: str, data: EditInput, request: Request):
                 raise invalid("参考图顺序、数量或生成参数有变化，必须交给 agent")
             literal = replace_prompt(deepcopy(json.loads(base["literal_json"])), data.prompt)
         revision = insert_revision(db, settings, RevisionInput(
-            branch_id=branch_id, parent_id=branch["head_revision_id"] or base["revision_id"],
+            branch_id=branch_id, parent_id=base["revision_id"],
             prompt=data.prompt, intent=data.intent, change_note=data.change_note, refs=data.refs, literal=literal,
         ), "user")
         if data.action == "direct":
@@ -379,11 +392,48 @@ def require_status(run, status):
         raise conflict("运行状态已变化", {"status": run["status"], "required_status": status})
 
 
+class CancelQueued(BaseModel):
+    run_ids: list[str] = Field(min_length=1, max_length=500)
+
+
+def cancel_queued(db, run_id, timestamp):
+    # Competes with Scheduler.claim in one short write transaction. Never interrupt a sent POST.
+    if db.execute("""
+        UPDATE runs SET status = 'cancelled', stop_reason = 'queue_cancelled',
+                        next_attempt_at = NULL, finished_at = ?
+        WHERE id = ? AND status = 'queued'
+    """, (timestamp, run_id)).rowcount:
+        return {"id": run_id, "status": "cancelled", "changed": True}
+    row = db.execute("SELECT status FROM runs WHERE id = ?", (run_id,)).fetchone()
+    return {"id": run_id, "status": row["status"] if row else "not_found", "changed": False}
+
+
+@router.post("/runs/cancel")
+def cancel_selected(data: CancelQueued, request: Request):
+    with database(request, write=True) as db:
+        timestamp = now()
+        items = [cancel_queued(db, run_id, timestamp) for run_id in dict.fromkeys(data.run_ids)]
+    count = sum(item["changed"] for item in items)
+    return {"cancelled": count, "skipped": len(items) - count, "items": items}
+
+
+@router.post("/runs/{run_id}/cancel")
+def cancel_run(run_id: str, request: Request):
+    with database(request, write=True) as db:
+        result = cancel_queued(db, run_id, now())
+        if result["status"] == "not_found":
+            raise missing("运行不存在")
+        if not result["changed"]:
+            raise conflict("只能取消排队中的任务，当前运行未修改", result)
+        return run_detail(db, run_id)
+
+
 @router.post("/runs/{run_id}/submit")
-def submit_draft(run_id: str, request: Request):
+def submit_draft(run_id: str, request: Request, actor: Actor, data: Contributor = Contributor()):
     with database(request, write=True) as db:
         run = run_row(db, run_id)
         require_status(run, "draft")
+        require_active_branch(db, run["branch_id"])
         task = db.execute("SELECT status FROM requests WHERE id = ?", (run["request_id"],)).fetchone()
         if task and task["status"] == "cancelled":
             raise conflict("此草稿关联的发图委托已取消")
@@ -391,9 +441,9 @@ def submit_draft(run_id: str, request: Request):
         literal_for(db, request.app.state.settings, json.loads(run["literal_json"]), revision["prompt"],
                     [ref["asset_sha"] for ref in revision["refs"]])
         status = approval_status(db, run["branch_id"], run["expected_count"])
-        db.execute("UPDATE runs SET status = ?, submitted_at = ? WHERE id = ? AND status = 'draft'",
-                   (status, now(), run_id))
-        complete_request(db, run["request_id"], run_id)
+        db.execute("""UPDATE runs SET status = ?, submitted_at = ?, submitted_by = ?, agent_model = ?
+                   WHERE id = ? AND status = 'draft'""", (status, now(), *data.credit(actor), run_id))
+        record_dispatch(db, run["request_id"], run_id)
         return run_detail(db, run_id)
 
 
@@ -438,8 +488,9 @@ async def wait(run_id: str, request: Request, timeout: Annotated[float, Query(ge
         with database(request) as db:
             state = run_row(db, run_id)["status"]
             remaining = until - clock()
-            if state in TERMINAL or remaining <= 0:
-                return run_detail(db, run_id) | {"timed_out": state not in TERMINAL}
+            if state not in WAITING_ON_SCHEDULER or remaining <= 0:
+                detail = run_detail(db, run_id)
+                return detail | {"timed_out": detail["status"] in WAITING_ON_SCHEDULER and remaining <= 0}
         await asyncio.sleep(min(0.1, remaining))
 
 

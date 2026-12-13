@@ -132,7 +132,7 @@ class Studio:
             remaining = max(0, deadline - monotonic())
             run = self.call("GET", f"runs/{run_id}/wait", params={"timeout": min(25, remaining)},
                             timeout=min(25, remaining) + 2)
-            if not run["timed_out"]:
+            if run["status"] not in {"queued", "sent"} or not run["timed_out"]:
                 return run
             if monotonic() >= deadline:
                 raise ArtError("wait_timeout", "等待到期，可凭运行 ID 继续查询", {"run_id": run_id, "status": run["status"]}, 5)
@@ -224,6 +224,8 @@ class Studio:
 
 def run_result(run):
     state = run.get("status")
+    if state == "pending_approval":
+        return run | {"action_required": "approval", "message": f"运行 {run['id']} 待审批，尚未发图。请确认后批准或拒绝此运行，无需重复提交。"}
     if state in {"failed", "cancelled", "unknown"}:
         message = {"failed": "运行失败", "cancelled": "运行已取消", "unknown": "运行结果未知"}[state]
         raise ArtError(state, message, run, 4 if state == "unknown" else 3)

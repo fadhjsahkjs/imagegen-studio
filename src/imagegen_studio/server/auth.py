@@ -49,6 +49,20 @@ class SessionInput(BaseModel):
     token: str
 
 
+class Contributor(BaseModel):
+    """A display credit only. Authenticated actor kind still controls permissions."""
+    author: str | None = None
+    agent_model: str | None = None
+
+    def credit(self, actor: ActorKind) -> tuple[str, str | None]:
+        if actor == "user":
+            return "user", None
+        name = " ".join((self.author or "").split())[:64]
+        if name.casefold() in {"user", "用户"}:
+            name = ""
+        return name or "agent", " ".join((self.agent_model or "").split())[:100] or None
+
+
 @router.post("/auth/session")
 def login(data: SessionInput, request: Request, response: Response):
     token = request.app.state.settings.user_token

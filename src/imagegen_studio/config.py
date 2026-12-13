@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 @dataclass(frozen=True)
 class ModelPolicy:
-    concurrency: int = 1
+    concurrency: int = 4
     max_retries: int = 0
     retry_delay_seconds: int = 30
     retry_whitelist: tuple[str, ...] = ()
@@ -39,16 +39,22 @@ class Settings:
     agent_token: str | None = field(default=None, repr=False)
     default_model_policy: ModelPolicy = field(default_factory=ModelPolicy)
     model_policies: Mapping[str, ModelPolicy] = field(default_factory=dict)
+    max_concurrency: int = 6
     cpa_connect_timeout: float = 10.0
     cpa_read_timeout: float = 480.0
     cpa_total_timeout: float = 600.0
     scheduler_poll_interval: float = 0.1
     frontend_dist_dir: Path | None = None
+    art_release_dir: Path | None = None
     fft_timeout: float = 20.0
     disable_scheduler: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "data_dir", Path(self.data_dir))
+        if self.art_release_dir is not None:
+            object.__setattr__(self, "art_release_dir", Path(self.art_release_dir))
+        if type(self.max_concurrency) is not int or self.max_concurrency < 1:
+            raise ValueError("max_concurrency must be a positive integer")
         if self.frontend_dist_dir is not None:
             object.__setattr__(self, "frontend_dist_dir", Path(self.frontend_dist_dir))
         for interval in (
@@ -91,6 +97,7 @@ class Settings:
             "user_token": env.get("STUDIO_USER_TOKEN") or None,
             "agent_token": env.get("STUDIO_AGENT_TOKEN") or None,
             "frontend_dist_dir": env.get("STUDIO_FRONTEND_DIST_DIR") or None,
+            "art_release_dir": env.get("STUDIO_ART_RELEASE_DIR") or None,
             "disable_scheduler": (env.get("STUDIO_DISABLE_SCHEDULER") or "").lower() in {"1", "true", "yes", "on"},
         }
         for name, default in (
@@ -99,6 +106,8 @@ class Settings:
         ):
             if name not in overrides:
                 settings[name] = float(env.get(f"STUDIO_{name.upper()}") or default)
+        if "max_concurrency" not in overrides:
+            settings["max_concurrency"] = int(env.get("STUDIO_MAX_CONCURRENCY") or "6")
         if "default_model_policy" not in overrides:
             settings["default_model_policy"] = ModelPolicy(
                 **json.loads(env.get("STUDIO_DEFAULT_MODEL_POLICY") or "{}")

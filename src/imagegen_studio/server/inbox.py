@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from .assets import Sha, asset, asset_path
-from .auth import require_actor
+from .auth import Contributor, require_actor
 from .common import database, invalid, missing, new_id, now
 from .runs import Actor
 
@@ -20,7 +20,7 @@ class ReviewItem(BaseModel):
     ordinal: int | None = Field(default=None, ge=0, le=2**63 - 1)
 
 
-class ReviewInput(BaseModel):
+class ReviewInput(Contributor):
     slot_id: str | None = None
     question: str | None = None
     items: list[ReviewItem] = Field(min_length=1)
@@ -31,7 +31,7 @@ def review_detail(db, review_id):
     if row is None:
         raise missing("图组不存在")
     return dict(row) | {"items": [dict(item) for item in db.execute("""
-        SELECT ri.ordinal, ri.image_id, ri.html_asset_sha, COALESCE(i.asset_sha, ri.html_asset_sha) AS asset_sha
+        SELECT ri.ordinal, ri.image_id, i.slot_id, ri.html_asset_sha, COALESCE(i.asset_sha, ri.html_asset_sha) AS asset_sha
         FROM review_set_items ri LEFT JOIN images i ON i.id = ri.image_id
         WHERE ri.review_set_id = ? ORDER BY ri.ordinal
     """, (review_id,))]}
@@ -46,8 +46,8 @@ def add_review(data: ReviewInput, request: Request, actor: Actor):
             "SELECT 1 FROM slots WHERE id = ?", (data.slot_id,)
         ).fetchone() is None:
             raise missing("版位不存在")
-        db.execute("INSERT INTO review_sets (id, slot_id, question, author) VALUES (?, ?, ?, ?)",
-                   (review_id, data.slot_id, data.question, actor))
+        db.execute("INSERT INTO review_sets (id, slot_id, question, author, agent_model) VALUES (?, ?, ?, ?, ?)",
+                   (review_id, data.slot_id, data.question, *data.credit(actor)))
         ordinals = set()
         for index, item in enumerate(data.items):
             ordinal = item.ordinal if item.ordinal is not None else index
@@ -96,21 +96,24 @@ INBOX = """
             )) AS cover_shas,
             (SELECT min(ordinal) FROM review_set_items WHERE review_set_id = review_sets.id AND html_asset_sha IS NOT NULL)
                 AS html_ordinal,
-            NULL AS expected_count, NULL AS stop_reason, NULL AS elapsed_ms
+            NULL AS expected_count, NULL AS stop_reason, NULL AS elapsed_ms,
+            author, agent_model, NULL AS assigned_to, NULL AS run_id
         FROM review_sets
         UNION ALL
         SELECT 'run', r.id, s.id, COALESCE(r.finished_at, r.sent_at, r.submitted_at, r.created_at),
             r.status IN ('pending_approval', 'unknown'), NULL, r.status, r.model_key, s.name,
             (SELECT asset_sha FROM images WHERE run_id = r.id ORDER BY ordinal LIMIT 1), 0,
             NULL, NULL, NULL, r.expected_count, r.stop_reason,
-            (SELECT elapsed_ms FROM attempts WHERE run_id = r.id ORDER BY ordinal DESC LIMIT 1)
+            (SELECT elapsed_ms FROM attempts WHERE run_id = r.id ORDER BY ordinal DESC LIMIT 1),
+            r.submitted_by, r.agent_model, NULL, r.id
         FROM runs r JOIN revisions v ON v.id = r.revision_id JOIN branches b ON b.id = v.branch_id
             JOIN slots s ON s.id = b.slot_id
         WHERE r.status IN ('succeeded', 'failed', 'cancelled', 'pending_approval', 'unknown', 'queued', 'sent')
         UNION ALL
         SELECT 'request', q.id, q.slot_id, COALESCE(q.finished_at, q.created_at), q.status = 'open',
-            q.question, q.status, NULL, s.name, NULL, 0, NULL, NULL, NULL, NULL, NULL, NULL
-        FROM requests q JOIN slots s ON s.id = q.slot_id
+            q.question, q.status, NULL, s.name, NULL, 0, NULL, NULL, NULL, NULL, NULL, NULL,
+            q.submitted_by, q.agent_model, q.assigned_to, q.run_id
+        FROM request_progress q JOIN slots s ON s.id = q.slot_id
     )
     SELECT feed.*, reads.item_id IS NOT NULL AS is_read FROM feed LEFT JOIN inbox_reads reads
         ON reads.item_kind = feed.item_kind AND reads.item_id = feed.item_id

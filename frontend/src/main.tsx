@@ -8,6 +8,7 @@ import {
 } from "./api";
 import { date, Fee, go, ImageDimensions, keyAvailable, Link, LiteralView, Notice, ShortcutHelp, ShortId, Status } from "./ui";
 import { Icon } from "./icons";
+import { CopyPreview } from "./CopyPreview";
 import { SlotPage } from "./workbench/SlotPage";
 import { Slots } from "./workbench/Slots";
 import { Assets } from "./workbench/Assets";
@@ -56,7 +57,7 @@ function InboxCard({ item, markRead, changed, large }: { item: FeedItem; markRea
       : status === "succeeded" ? "新成图"
         : status === "unknown" ? "结果未知 · 待补录" : status === "pending_approval" ? "待审批" : "生图运行";
   const to = kind === "review_set" ? `/review-sets/${id}` : kind === "run" ? `/runs/${id}`
-    : item.slot_id ? `/slots/${item.slot_id}` : "";
+    : item.run_id ? `/runs/${item.run_id}` : item.slot_id ? `/slots/${item.slot_id}` : "";
   const covers = item.cover_shas ?? (item.cover_sha ? [item.cover_sha] : []);
   async function decide(decision: "approve" | "reject", reason?: FormDataEntryValue | null) {
     setBusy(true); setError("");
@@ -77,7 +78,8 @@ function InboxCard({ item, markRead, changed, large }: { item: FeedItem; markRea
       </div>
       {item.question && <p className="question">{item.question}</p>}
       {status === "unknown" && <p className="unknown-note">结果未知：永远不自动重发</p>}
-      <p className="meta">{[item.slot_name ?? item.review_slot_name, item.model_key, item.expected_count != null && `预计 ${item.expected_count} 张`,
+      {item.assigned_to && <p className="meta">原指定给 {item.assigned_to} · 可由其他会话接续</p>}
+      <p className="meta">{[item.slot_name ?? item.review_slot_name, item.author, item.agent_model, item.model_key, item.expected_count != null && `预计 ${item.expected_count} 张`,
         item.elapsed_ms != null && `${(item.elapsed_ms / 1000).toFixed(1)} 秒`, item.stop_reason,
         date(item.created_at)].filter(Boolean).join(" · ")}</p>
       <div className="badges">
@@ -90,11 +92,11 @@ function InboxCard({ item, markRead, changed, large }: { item: FeedItem; markRea
         {item.html_ordinal != null && <Link className="button primary" to={`${to}/html/${item.html_ordinal}`}>打开整页 HTML <Icon name="arrow" /></Link>}
         <Link className="button" to={to}>进入审图</Link>
       </>}
-      {status === "pending_approval" && <>
+      {kind === "run" && status === "pending_approval" && <>
         <button className="primary" disabled={busy} onClick={() => void decide("approve")}><Icon name="check" />批准</button>
         <button disabled={busy} onClick={() => setAction(action === "reject" ? undefined : "reject")}><Icon name="close" />拒绝</button>
       </>}
-      {status === "unknown" && <button onClick={() => setAction(action === "restore" ? undefined : "restore")}>拖入原图补录</button>}
+      {kind === "run" && status === "unknown" && <button onClick={() => setAction(action === "restore" ? undefined : "restore")}>拖入原图补录</button>}
       {status === "succeeded" && <Link className="button quiet" to={to}>查看实发请求</Link>}
       {!item.is_read && <button className="quiet read-button" onClick={markRead}>标为已读</button>}
     </div>
@@ -158,7 +160,7 @@ function Inbox({ feed }: { feed: ReturnType<typeof useResource<Feed>> }) {
   </>;
 }
 
-function Gallery({ images }: { images: AssetImage[] }) {
+function Gallery({ images }: { images: (AssetImage & { slot_id?: string | null })[] }) {
   const [selected, setSelected] = useState<AssetImage | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -166,13 +168,17 @@ function Gallery({ images }: { images: AssetImage[] }) {
   }, [selected]);
   return <>
     <div className="gallery">
-      {images.map((image) => <button className="image-tile" key={image.id} onClick={() => setSelected(image)}>
-        <img src={assetUrl(image.asset_sha, "thumb?size=thumb")} alt={`候选图 ${image.ordinal + 1}`} loading="lazy" />
-      </button>)}
+      {images.map((image) => <div className="gallery-entry" key={image.ordinal}>
+        <button className="image-tile" onClick={() => setSelected(image)}>
+          <img src={assetUrl(image.asset_sha, "thumb?size=thumb")} alt={`候选图 ${image.ordinal + 1}`} loading="lazy" />
+        </button>
+        {image.slot_id && <Link to={`/slots/${image.slot_id}?image=${image.id}`}>精审第 {image.ordinal + 1} 张</Link>}
+      </div>)}
     </div>
     <dialog ref={dialog} className="viewer" onClose={() => setSelected(null)}>
       {selected && <>
         <div className="viewer-bar">
+          <CopyPreview sha={selected.asset_sha} />
           <a className="button" href={assetUrl(selected.asset_sha, "content")} download>下载原图</a>
           <button autoFocus onClick={() => dialog.current?.close()}>关闭</button>
         </div>
@@ -237,7 +243,7 @@ function RunPage({ id, onRunsChanged }: { id: string; onRunsChanged: () => Promi
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
-  const active = run?.status === "queued" || run?.status === "sent";
+  const active = run?.status === "queued" || run?.status === "sent" || run?.status === "pending_approval";
   useEffect(() => {
     if (!active) return;
     const interval = window.setInterval(() => void refresh(), 3000);
@@ -265,6 +271,7 @@ function RunPage({ id, onRunsChanged }: { id: string; onRunsChanged: () => Promi
       <section className="panel section">
         <dl className="facts">
           <div><dt>模型</dt><dd className="mono">{run.model_key}</dd></div>
+          {run.submitted_by && <div><dt>提交者</dt><dd>{[run.submitted_by, run.agent_model].filter(Boolean).join(" · ")}</dd></div>}
           <div><dt>端点</dt><dd className="mono">{run.endpoint}</dd></div>
           <div><dt>耗时</dt><dd>{run.elapsed_ms === null ? "—" : `${(run.elapsed_ms / 1000).toFixed(2)} 秒`}</dd></div>
           <div><dt>CPA 请求 ID</dt><dd className="mono">{run.cpa_request_id || "—"}</dd></div>
@@ -274,10 +281,12 @@ function RunPage({ id, onRunsChanged }: { id: string; onRunsChanged: () => Promi
           请求 {String(run.request_size ?? "自动尺寸")} · 质量 {String(run.request_quality ?? "—")}</p>}
         {run.images.some((image) => image.width) && <div className="badges meta">实际成图 {run.images.map((image) =>
           <ImageDimensions key={image.id} width={image.width} height={image.height} run={run} />)}</div>}
-        {run.stop_reason && <p className="meta">停止原因 <code>{run.stop_reason}</code></p>}
+        {run.stop_reason && <p className="meta">停止原因 <code>{run.stop_reason === "queue_cancelled" ? "已取消排队" : run.stop_reason}</code></p>}
         {run.reject_reason && <p className="meta">拒绝原因 {run.reject_reason}</p>}
         {run.status === "draft" && <button className="primary draft-submit" disabled={busy}
           onClick={() => void act(() => submitDraft(id))}>提交草稿</button>}
+        {run.status === "queued" && <button disabled={busy}
+          onClick={() => void act(() => post(`/runs/${id}/cancel`))}>取消排队</button>}
       </section>
       {run.status === "pending_approval" && <section className="panel section">
         <h2>审批</h2>
@@ -322,6 +331,7 @@ function RunPage({ id, onRunsChanged }: { id: string; onRunsChanged: () => Promi
 function ReviewPage({ id, ordinal }: { id: string; ordinal?: string }) {
   const { data, error, loading } = useResource<Review>(`/review-sets/${id}`);
   const preview = data?.items.find((item) => String(item.ordinal) === ordinal && item.html_asset_sha);
+  const images = data?.items.flatMap((item) => item.image_id ? [{ ...item, id: item.image_id }] : []) ?? [];
   if (ordinal !== undefined) return <>
     <div className="crumbs"><Link to={`/review-sets/${id}`}>返回图组</Link><Link to="/">返回收件箱</Link></div>
     <div className="page-heading"><h1>整页 HTML</h1></div>
@@ -335,10 +345,11 @@ function ReviewPage({ id, ordinal }: { id: string; ordinal?: string }) {
     <Notice error={error} loading={loading} />
     {data && <section className="panel section">
       {data.question && <h2 className="question">{data.question}</h2>}
-      <Gallery images={data.items.filter((item) => item.image_id).map((item) => ({
-        id: String(item.ordinal), asset_sha: item.asset_sha, ordinal: item.ordinal,
-      }))} />
+      {data.author && <div className="meta">{[data.author, data.agent_model].filter(Boolean).join(" · ")}</div>}
+      <Gallery images={images} />
       <div className="actions">
+        {images.length === 2 && images[0].slot_id && images[0].slot_id === images[1].slot_id &&
+          <Link className="button" to={`/slots/${images[0].slot_id}?image=${images[1].id}&compare=${images[0].id}`}>并排对比这两张</Link>}
         {data.items.filter((item) => item.html_asset_sha).map((item, index, items) => (
           <Link className="button" key={item.ordinal} to={`/review-sets/${id}/html/${item.ordinal}`}>
             打开整页 HTML{items.length > 1 ? ` ${index + 1}` : ""}
@@ -349,17 +360,22 @@ function ReviewPage({ id, ordinal }: { id: string; ordinal?: string }) {
   </>;
 }
 
-function RunList({ runs }: { runs?: RunSummary[] }) {
+function RunList({ runs, choose, selected, busy }: { runs?: RunSummary[]; choose?: (id: string) => void;
+  selected?: string[]; busy?: boolean }) {
   if (!runs) return null;
   if (!runs.length) return <p className="panel empty">暂无运行</p>;
-  return <div className="stack">{runs.map((run) => <Link to={`/runs/${run.id}`} key={run.id} className="panel list-row">
-    <div><strong>{run.model_key}</strong><div className="meta">{date(run.created_at)} · {run.endpoint}</div></div>
+  return <div className="stack">{runs.map((run) => <div key={run.id} className="panel queue-entry">
+    {choose && run.status === "queued" && <input type="checkbox" aria-label={`选择排队任务 ${run.id.slice(0, 8)}`}
+      disabled={busy} checked={selected?.includes(run.id) ?? false} onChange={() => choose(run.id)} />}
+    <Link to={`/runs/${run.id}`} className="list-row">
+    <div><strong>{run.model_key}</strong><div className="meta">{run.slot_name} · {run.branch_name} #{run.revision_seq} · {run.id.slice(0, 8)}</div>
+      <div className="meta">{date(run.created_at)} · {run.endpoint}</div></div>
     <div className="badges">{run.elapsed_ms != null && <span className="meta">{(run.elapsed_ms / 1000).toFixed(1)} 秒</span>}
       <Status state={run.status} /><Icon name="arrow" /></div>
-  </Link>)}</div>;
+  </Link></div>)}</div>;
 }
 
-function Queue() {
+function Queue({ onRunsChanged }: { onRunsChanged: () => Promise<void> }) {
   const { data, error, loading, refresh } = useResource<{ items: RunSummary[] }>("/runs", true);
   const items = data?.items ?? [];
   const counts = [
@@ -367,7 +383,26 @@ function Queue() {
   ];
   const activeStatuses = new Set(counts.map(([state]) => state));
   const live = items.filter((run) => activeStatuses.has(run.status));
-  const active = live.some((run) => run.status === "queued" || run.status === "sent");
+  const active = live.some((run) => run.status !== "unknown");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [actionError, setActionError] = useState("");
+  const queued = live.filter((run) => run.status === "queued").map((run) => run.id);
+  const checked = queued.filter((id) => selected.includes(id));
+  function choose(id: string) {
+    setSelected((prev) => prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]);
+  }
+  async function cancelSelected() {
+    if (busy || !checked.length) return;
+    setBusy(true); setFeedback(""); setActionError("");
+    try {
+      const result = await post<{ cancelled: number; skipped: number }>("/runs/cancel", { run_ids: checked });
+      setFeedback(`已取消 ${result.cancelled} 个排队任务` + (result.skipped ? `，${result.skipped} 个状态已变化，未取消` : ""));
+      setSelected([]);
+    } catch (reason) { setActionError(message(reason)); }
+    finally { await Promise.all([refresh(), onRunsChanged()]); setBusy(false); }
+  }
   useEffect(() => {
     if (!active) return;
     const tick = window.setInterval(() => { if (!document.hidden) void refresh(); }, 3000);
@@ -379,7 +414,16 @@ function Queue() {
       <span className={`badge status-${state}`}>{name}</span><strong>{items.filter((run) => run.status === state).length}</strong>
     </div>)}<Fee summary /></div>
     <Notice error={error} loading={loading && !data} />
-    {data && <div className="stack queue-lists"><section><h2>活跃运行</h2><RunList runs={live} /></section>
+    <Notice error={actionError} />
+    {feedback && <p className="work-notice" role="status">{feedback}</p>}
+    {data && <div className="stack queue-lists"><section><h2>活跃运行</h2>
+      {!!queued.length && <div className="actions queue-controls">
+        <button disabled={busy} onClick={() => setSelected(checked.length === queued.length ? [] : queued)}>
+          {checked.length === queued.length ? "清空选择" : "全选排队任务"}</button>
+        <button disabled={busy || !checked.length} onClick={() => void cancelSelected()}>取消所选排队任务（{checked.length}）</button>
+        <span className="meta">已发出的任务继续运行</span>
+      </div>}
+      <RunList runs={live} choose={choose} selected={checked} busy={busy} /></section>
       <section><h2>历史运行</h2><RunList runs={items.filter((run) => !activeStatuses.has(run.status))} /></section></div>}
   </>;
 }
@@ -481,7 +525,7 @@ function App() {
   else if (section === "review-sets" && id) page = <ReviewPage id={id} ordinal={view === "html" ? ordinal : undefined} />;
   else if (section === "slots") page = id ? <SlotPage id={id} onRunsChanged={refreshFeed} /> : <Slots />;
   else if (section === "assets") page = <Assets initial={id} />;
-  else if (section === "queue") page = <Queue />;
+  else if (section === "queue") page = <Queue onRunsChanged={refreshFeed} />;
   else page = <><h1>页面不存在</h1><Link to="/">返回收件箱</Link></>;
   return <>
     <header className="top">

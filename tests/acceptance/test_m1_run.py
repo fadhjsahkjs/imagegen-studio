@@ -357,6 +357,93 @@ def test_incomplete_200_is_unknown_even_if_error_matches_retry_policy(tmp_path, 
         assert len(request_log(gateway)) == 1
 
 
+def test_same_branch_parallel_limits_and_selected_queue_cancel(tmp_path, gateway):
+    settings = settings_for(tmp_path, gateway)
+    configure(gateway, by_model={model: {"kind": "slow", "delay_seconds": 2} for model in ("A", "B")})
+    with workbench(settings) as client:
+        slot = create_slot(client)
+        first = [submit(client, generation(slot, "A", prompt=f"A{i}")) for i in range(6)]
+        second = [submit(client, generation(slot, "B", prompt=f"B{i}")) for i in range(4)]
+        wait_for(lambda: len(request_log(gateway)) >= 6)
+        active = [r["json"]["model"] for r in request_log(gateway)]
+        assert active.count("A") == 4 and active.count("B") == 2
+        queue = art(client, settings, tmp_path, "status")["queue"]
+        assert (queue["default_model_concurrency"], queue["max_concurrency"]) == (4, 6)
+        assert (queue["sent"], queue["queued"], queue["pending_approval"]) == (6, 4, 0)
+        ids = [first[4]["id"], first[5]["id"], first[0]["id"], first[4]["id"], "missing"]
+        result = art(client, settings, tmp_path, "run", "cancel", *ids)
+        assert (result["cancelled"], result["skipped"]) == (2, 2)
+        assert [r["status"] for r in result["items"]] == ["cancelled", "cancelled", "sent", "not_found"]
+        api(client, "POST", f"/runs/{first[0]['id']}/cancel", status=409)
+        api(client, "POST", f"/runs/{second[3]['id']}/cancel")
+        for run in (first[4], first[5], second[3]):
+            stopped = await_run(client, run, "cancelled")
+            assert stopped["attempts"] == [] and stopped["finished_at"] and stopped["sent_at"] is None
+        for run in first[:4] + second[:3]:
+            await_run(client, run, timeout=7)
+        receipts = gateway.get("/__fake/requests").json()
+        assert receipts["max_in_flight"] == 6
+        assert sorted(item["json"]["prompt"] for item in receipts["requests"]) == [
+            "A0", "A1", "A2", "A3", "B0", "B1", "B2",
+        ]
+
+
+def test_cancel_and_claim_have_one_winner(tmp_path, gateway):
+    from imagegen_studio.server.scheduler import Scheduler
+
+    settings = settings_for(tmp_path, gateway, disable_scheduler=True)
+    with workbench(settings) as client, ThreadPoolExecutor(max_workers=2) as pool:
+        slot = create_slot(client)
+        scheduler = Scheduler(settings)
+        for _ in range(8):
+            run = submit(client, generation(slot))
+            claim = pool.submit(scheduler.claim)
+            cancel = pool.submit(client.post, f"/api/v1/runs/{run['id']}/cancel")
+            picked = claim.result(timeout=7)
+            code = cancel.result(timeout=7).status_code
+            detail = api(client, "GET", f"/runs/{run['id']}")
+            if picked:
+                assert picked[0] == run["id"] and code == 409 and detail["status"] == "sent"
+                assert len(detail["attempts"]) == 1
+            else:
+                assert code == 200 and detail["status"] == "cancelled" and not detail["attempts"]
+
+
+def test_chat_wait_approval_and_recheck_branch(tmp_path, gateway, monkeypatch):
+    settings = settings_for(tmp_path, gateway)
+    monkeypatch.delenv("STUDIO_USER_TOKEN", raising=False)
+    with workbench(settings) as client:
+        slot = create_slot(client)
+        cache = tmp_path / "cache"
+        policy = f"/slots/{slot['slot_id']}/settings"
+        api(client, "PATCH", policy, {"approval_required": True},
+            headers={"Authorization": f"Bearer {settings.user_token}"})
+        recipe = write_recipe(tmp_path, generation(slot))
+        pending = art(client, settings, cache, "submit", "-f", recipe, "--wait", "--timeout", "0")
+        assert pending["status"] == "pending_approval" and pending["action_required"] == "approval"
+        rid = pending["id"]
+        assert not art(client, settings, cache, "wait", rid, "--timeout", "0")["timed_out"]
+        assert not api(client, "GET", f"/runs/{rid}/wait?timeout=0")["timed_out"]
+        art(client, settings, cache, "run", "approve", rid, exit_code=2)
+        assert request_log(gateway) == []
+        monkeypatch.setenv("STUDIO_USER_TOKEN", settings.user_token)
+        assert art(client, settings, cache, "run", "approve", rid)["status"] == "queued"
+        await_run(client, pending)
+        art(client, settings, cache, "run", "approve", rid, exit_code=2)
+        next_run = submit(client, generation(slot))
+        error = art(client, settings, cache, "submit", "-f", recipe, "--expected-head",
+                    pending["revision_id"], exit_code=2)
+        assert error["details"]["head_revision_id"] == next_run["revision_id"]
+        kept = art(client, settings, cache, "submit", "-f", recipe, "--parent", pending["revision_id"],
+                   "--expected-head", next_run["revision_id"])
+        child = api(client, "GET", "/revisions/" + kept["revision_id"])
+        assert child["parent_id"] == pending["revision_id"] and child["seq"] == 3
+        assert child["branch_id"] == slot["branch_id"]
+        rejected = art(client, settings, cache, "run", "reject", kept["id"], "--reason", "已改方向")
+        assert rejected["status"] == "cancelled" and rejected["reject_reason"] == "已改方向"
+        assert len(request_log(gateway)) == 1
+
+
 def test_parallel_groups_and_database_writes_during_slow_post(tmp_path, gateway):
     settings = settings_for(tmp_path, gateway, model_policies={"slow-model": ModelPolicy(concurrency=2)})
     configure(gateway, by_model={"slow-model": {"kind": "slow", "delay_seconds": 0.65}})

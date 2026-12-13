@@ -11,9 +11,8 @@ from .auth import require_actor
 from .common import conflict, database, encode, invalid, missing, new_id, now
 
 router = APIRouter(dependencies=[Depends(require_actor)])
-RequestStatus = Literal["open", "done", "cancelled"]
-QUERY = """SELECT q.*, r.id AS run_id, r.status AS run_status FROM requests q
-           LEFT JOIN runs r ON r.request_id = q.id"""
+RequestStatus = Literal["open", "done", "cancelled", "queued", "sent", "pending_approval", "failed", "unknown"]
+QUERY = "SELECT q.* FROM request_progress q"
 
 
 class RequestInput(BaseModel):
@@ -34,6 +33,8 @@ def serialize(row):
     values = dict(row)
     values["selected_image_ids"] = json.loads(values.pop("selected_image_ids_json"))
     values["blind"] = bool(values["blind"])
+    if values["assigned_to"]:
+        values["assignment_hint"] = f"原指定给 {values['assigned_to']}。按用户当前指示接续，无需领取。"
     return values
 
 
@@ -59,11 +60,15 @@ def require_unbound_request(db, request_id, branch_id=None):
 def insert_request(db, data):
     if not db.execute("SELECT 1 FROM slots WHERE id = ?", (data.slot_id,)).fetchone():
         raise missing("版位不存在")
-    if data.revision_id is not None and not db.execute("""
-        SELECT 1 FROM revisions v JOIN branches b ON b.id = v.branch_id
-        WHERE v.id = ? AND b.slot_id = ?
-    """, (data.revision_id, data.slot_id)).fetchone():
-        raise invalid("修订不属于此版位")
+    if data.revision_id is not None:
+        branch = db.execute("""
+            SELECT b.archived_at FROM revisions v JOIN branches b ON b.id = v.branch_id
+            WHERE v.id = ? AND b.slot_id = ?
+        """, (data.revision_id, data.slot_id)).fetchone()
+        if branch is None:
+            raise invalid("修订不属于此版位")
+        if data.type == "generate" and branch["archived_at"]:
+            raise conflict("分支已归档，请先恢复再委托发图")
     for image_id in data.selected_image_ids:
         if not db.execute("SELECT 1 FROM images WHERE id = ? AND slot_id = ?", (image_id, data.slot_id)).fetchone():
             raise invalid("所选图像不属于此版位", {"image_id": image_id})
@@ -83,20 +88,23 @@ def add(data: RequestInput, request: Request):
 
 @router.get("/requests")
 async def list_requests(request: Request, slot_id: str | None = None, status: RequestStatus | None = None,
+                        request_id: str | None = None,
                         wait: bool = False, timeout: Annotated[float, Query(ge=0, allow_inf_nan=False)] = 25):
     clock = asyncio.get_running_loop().time
     deadline = clock() + min(timeout, 25)
+    scope = " WHERE (? IS NULL OR q.slot_id = ?) AND (? IS NULL OR q.id = ?)"
+    args = (slot_id, slot_id, request_id, request_id)
     while True:
         with database(request) as db:
-            has_open = bool(db.execute("""SELECT EXISTS(SELECT 1 FROM requests
-                WHERE status = 'open' AND (? IS NULL OR slot_id = ?))""", (slot_id, slot_id)).fetchone()[0])
+            db.execute("BEGIN")
+            ready = not wait or db.execute("SELECT 1 FROM request_progress q" + scope +
+                " AND q.status = ? LIMIT 1", (*args, status or "open")).fetchone() is not None
             remaining = deadline - clock()
-            if not wait or has_open or remaining <= 0:
-                items = [serialize(row) for row in db.execute(QUERY + """
-                    WHERE (? IS NULL OR q.slot_id = ?) AND (? IS NULL OR q.status = ?)
-                    ORDER BY q.created_at DESC, q.rowid DESC
-                """, (slot_id, slot_id, status, status))]
-                return {"items": items, "has_open": has_open, "timed_out": wait and not has_open}
+            if ready or remaining <= 0:
+                rows = db.execute(QUERY + scope + " ORDER BY q.created_at DESC, q.id DESC", args).fetchall()
+                has_open = any(row["status"] == "open" for row in rows)
+                matches = [serialize(row) for row in rows if not status or row["status"] == status]
+                return {"items": matches, "has_open": has_open, "timed_out": wait and not ready}
         await asyncio.sleep(min(0.2, remaining))
 
 

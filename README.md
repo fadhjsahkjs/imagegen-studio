@@ -5,11 +5,30 @@
 
 ---
 
+## 0.2.0 更新
+
+- 已安装 0.2.0 的客户端可用 `art update --check` 查询 NAS 版本，用 `art update` 校验签名并更新。首次从 0.1.0 升级请参考 [Windows 安装与发布指南](docs/dual-machine-setup.md)。
+- `art resume` 接续最近的创作上下文，`art handoff` 记录讨论摘要，`art branch` 管理分支。任务指派只用于提示，生成委托显示实际运行结果。
+- 队列支持按运行 ID 批量取消，多个方案可共用来源修订。已发送请求不自动重发。
+- 预览可一键复制长边最多 960 像素的无批注 PNG。审图组可直接进入精审和双图对比。
+- 更新服务端前备份数据库。首次启动会将数据库升级到版本 5，老版本回退应使用升级前备份。
+
+### 从 0.1.0 首次更新到 0.2.0
+
+已配置工作台地址和令牌的 Windows 设备，可在当前 `art` 所在的终端环境中执行下面的命令。脚本从此仓库的 `v0.2.0` 标签获取，安装包由配置的 NAS 通过已认证接口提供。此处的哈希只适用于这一份签发的发行包，重新构建的同版本 wheel 不应沿用。
+
+```powershell
+.\scripts\install-art.ps1 -Version 0.2.0 -Sha256 931f812637fa48a1261ed711c4c187962144b4e1e6454e2d5eb25dbab89d2964
+art resume --json
+```
+
+以后运行 `art update --check` 可只检查版本，运行 `art update` 即可更新。
+
 ## 核心能力
 
 - **字面请求与防重发保险丝**
   - 原样冻结并透传 `/v1/images/generations`（JSON）与 `/v1/images/edits`（按序 `multipart/form-data`），支持参考图顺位与分工句记录。
-  - 单进程串行调度，默认并发 `1`、自动重试 `0` 次；遇到断开/超时/停止词或进程重启后状态进入 `unknown`（结果未知），绝不自动重发，支持人工原图补录（`reconcile`）与单独无凭据补取图片 URL。
+  - 单节点异步调度，默认每模型并发 4 路、全站最多 6 个生成任务、自动重试 `0` 次；遇到断开/超时/停止词或进程重启后状态进入 `unknown`（结果未知），绝不自动重发，支持人工原图补录（`reconcile`）与单独无凭据补取图片 URL。
   - 支持按项目/小项目或版位开启批量审批门控。
 - **暗房 / 美术馆双主题工作台 UI**
   - 默认深炭灰暗房主题，支持一键切换暖灰浅色主题并持久化；支持顶栏 `#短ID` 跨实体快跳（成图 / 运行 / 审图组 / 版位 / 资产）与 `?` 快捷键表。
@@ -91,10 +110,10 @@ uvicorn imagegen_studio.server.app:create_app --factory --host 127.0.0.1 --port 
 所有自动化测试均使用内置的本地真实 TCP 假网关（`imagegen_studio.fake_gateway`），**不会产生任何外部 API 调用或费用**。
 
 ```bash
-# 后端全量验收测试（53 项）
+# 后端全量验收测试
 pytest -q tests/acceptance
 
-# 浏览器端到端测试（10 项，需先执行 npm run build 且安装 Chromium）
+# 浏览器端到端测试（需先执行 npm run build 且安装 Chromium）
 npx playwright install chromium
 npx playwright test
 ```

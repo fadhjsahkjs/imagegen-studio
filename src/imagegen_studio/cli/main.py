@@ -4,9 +4,7 @@ import json
 import math
 import os
 import sys
-import tomllib
 from functools import wraps
-from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from time import monotonic
 
@@ -15,6 +13,7 @@ import httpx
 from click.core import ParameterSource
 from PIL import Image
 
+from .. import __version__
 from ..migration import scan_source
 from .client import ArtError, Studio, digest, emit, run_result
 from .migration import apply_manifest, read_manifest
@@ -44,15 +43,6 @@ class ArtGroup(click.Group):
         return result
 
 
-def package_version() -> str:
-    try:
-        return version("imagegen-studio")
-    except PackageNotFoundError:
-        project_file = Path(__file__).resolve().parents[3] / "pyproject.toml"
-        with project_file.open("rb") as file:
-            return tomllib.load(file)["project"]["version"]
-
-
 @click.group(cls=ArtGroup, invoke_without_command=True)
 @click.option("--version", "show_version", is_flag=True, help="显示版本。")
 @click.option("--json", "as_json", is_flag=True, help="输出单个 JSON 对象。")
@@ -66,9 +56,9 @@ def cli(context, show_version, as_json, server, token, cache_dir):
     context.ensure_object(dict).update(as_json=as_json, server=server, token=token, cache=cache_dir)
     if context.invoked_subcommand is not None and not show_version:
         return
-    data = {"version": package_version()}
+    data = {"version": __version__}
     if not show_version:
-        data["message"] = "M1 生图工作台。使用 art --help 查看命令。"
+        data["message"] = f"生图工作台 {__version__}。使用 art --help 查看命令。"
     if as_json:
         emit(data, as_json)
     else:
@@ -90,6 +80,32 @@ def connected(callback):
         with studio.http:
             result = callback(studio, **kwargs)
         emit(result, as_json or root["as_json"])
+    return invoke
+
+
+@cli.command("update")
+@click.option("--check", is_flag=True, help="只核对 NAS 最新版，不安装。")
+@connected
+def update_cli(studio, check):
+    """从当前工作台获取并校验正式发布的 art 客户端。"""
+    from .update import update
+
+    return update(studio, check)
+
+
+def with_credit(callback):
+    @click.option("--agent", envvar="STUDIO_AGENT_NAME", help="记录执行者，例如 Claude、Gemini 或 Codex。")
+    @click.option("--agent-model", envvar="STUDIO_AGENT_MODEL", help="记录对话模型，不改变生图模型。")
+    @wraps(callback)
+    def invoke(*args, agent, agent_model, **kwargs):
+        if not agent:
+            for marker, name in (("CLAUDECODE", "Claude"), ("GEMINI_CLI", "Gemini"),
+                                 ("ANTIGRAVITY_AGENT", "Antigravity"), ("CODEX_THREAD_ID", "Codex")):
+                if os.environ.get(marker):
+                    agent = name
+                    break
+        credit = {k: v for k, v in {"author": agent, "agent_model": agent_model}.items() if v}
+        return callback(*args, credit=credit, **kwargs)
     return invoke
 
 
@@ -188,11 +204,81 @@ for kind, parent in (("project", None), ("subject", "project"), ("direction", "s
     node_command(kind, parent)
 
 
+@cli.group("branch")
+def branch_commands():
+    """管理版位分支。连续创作请用 ensure 复用同一分支。"""
+
+
+@branch_commands.command("list")
+@click.option("--slot", required=True)
+@connected
+def list_branches(studio, slot):
+    """列出当前及已归档分支。"""
+    return studio.call("GET", f"slots/{slot}/branches")
+
+
+@branch_commands.command("ensure")
+@click.argument("name")
+@click.option("--slot", required=True)
+@connected
+def ensure_branch(studio, name, slot):
+    """返回同名分支，不存在时创建。后续 submit --branch 使用返回的 id。"""
+    return studio.call("POST", f"slots/{slot}/branches/ensure", json={"name": name})
+
+
+@branch_commands.command("rename")
+@click.argument("branch_id")
+@click.argument("name")
+@connected
+def rename_branch(studio, branch_id, name):
+    return studio.call("PATCH", f"branches/{branch_id}", json={"action": "rename", "name": name})
+
+
+@branch_commands.command("archive")
+@click.argument("branch_id")
+@connected
+def archive_branch(studio, branch_id):
+    """从活动列表移除，保留图片、修订和批注。"""
+    return studio.call("PATCH", f"branches/{branch_id}", json={"action": "archive"})
+
+
+@branch_commands.command("restore")
+@click.argument("branch_id")
+@click.option("--name", help="名称被占用时，指定新的分支名。")
+@connected
+def restore_branch(studio, branch_id, name):
+    return studio.call("PATCH", f"branches/{branch_id}", json={"action": "restore", "name": name})
+
+
 @cli.command()
 @click.option("--limit", type=click.IntRange(1, 100), default=5)
 @connected
 def status(studio, limit):
+    """查看最近版位、全站队列和各模型并发上限。"""
     return studio.call("GET", "status", params={"limit": limit})
+
+
+@cli.command()
+@click.option("--slot", "slot_id", required=True)
+@click.option("--text", required=True, help="已确定的方向、尚未解决的问题和下一步。")
+@connected
+@with_credit
+def handoff(studio, slot_id, text, credit):
+    """追加一条对话交接摘要。不要求有图，不生成、分配或锁定任务。"""
+    return studio.call("POST", f"slots/{slot_id}/handoff", json={"summary": text, **credit})
+
+
+@cli.command()
+@click.option("--slot", "slot_id")
+@connected
+def resume(studio, slot_id):
+    """接续上次对话，读取最近版位、修订、批注、待办和出图状态。不会提交或领取任务。"""
+    if not slot_id:
+        recent = studio.call("GET", "status", params={"limit": 1})["items"]
+        if not recent:
+            raise ArtError("not_found", "暂无可接续的版位")
+        slot_id = recent[0]["slot_id"]
+    return studio.call("GET", f"slots/{slot_id}/resume")
 
 
 @cli.command()
@@ -305,28 +391,42 @@ def read_recipe(studio, path, branch, slot_id, draft):
 @click.option("--slot", "slot_id")
 @click.option("--request", "request_id")
 @click.option("--revision", "revision_id")
+@click.option("--parent", "parent_id", help="指定创作来源修订，多套方案可以共用同一个来源。")
+@click.option("--expected-head", help="核对后指定分支最新修订，若又有更新则保留配方并返回冲突。")
 @click.option("--draft", is_flag=True)
 @click.option("--wait", "wait_for_run", is_flag=True)
 @click.option("--pull", "pull_files", is_flag=True)
 @click.option("--out", type=DIRECTORY)
 @click.option("--timeout", type=click.FloatRange(min=0), callback=timeout_value, default=600.0)
 @connected
-def submit(studio, recipe, run_id, branch, slot_id, request_id, revision_id, draft, wait_for_run, pull_files, out, timeout):
+@with_credit
+def submit(studio, recipe, run_id, branch, slot_id, request_id, revision_id, parent_id, expected_head,
+           draft, wait_for_run, pull_files, out, timeout, credit):
+    """提交单份配方。并行探索请先逐份提交，收齐运行 ID 后再 art wait。待审批会立即返回。"""
+    if (parent_id or expected_head) and (run_id or revision_id or request_id):
+        raise ArtError("invalid_input", "--parent 和 --expected-head 仅适用于新建修订")
     if (bool(recipe) == bool(run_id) or (branch and slot_id) or
             (run_id and (branch or slot_id or draft or request_id or revision_id)) or
             (revision_id and (branch or slot_id))):
         raise ArtError("invalid_input", "请提供配方和唯一目标，或用 --run 提交已有草稿")
     if run_id:
-        run = studio.call("POST", f"runs/{run_id}/submit")
+        run = studio.call("POST", f"runs/{run_id}/submit", json=credit)
     else:
         data = read_recipe(studio, recipe, branch, slot_id, draft)
+        if parent_id or expected_head:
+            if data.get("request_id"):
+                raise ArtError("invalid_input", "委托已有自己的修订，请勿指定新基线")
+            if parent_id:
+                data["parent_id"] = parent_id
+            if expected_head:
+                data["expected_head"] = expected_head
         if request_id is not None:
             data["request_id"] = request_id
         if revision_id:
             data = {"revision_id": revision_id, "literal": data.get("literal", data.get("base_literal")),
                     "draft": draft, "request_id": data.get("request_id")}
-        run = studio.call("POST", "runs" if revision_id else "submissions", json=data)
-    if wait_for_run and not draft:
+        run = studio.call("POST", "runs" if revision_id else "submissions", json=data | credit)
+    if wait_for_run and run["status"] in {"queued", "sent"}:
         run = studio.wait(run["id"], timeout)
     if pull_files and run["images"]:
         run["files"] = pull_images(studio, run["images"], out)
@@ -345,7 +445,46 @@ def list_runs(studio, slot_id, state):
 
 @cli.group()
 def run():
-    """查询运行详情。"""
+    """查询运行、取消排队和处理审批。"""
+
+
+@run.command("cancel")
+@click.argument("run_ids", nargs=-1, required=True)
+@connected
+def cancel_runs(studio, run_ids):
+    """取消指定的一个或多个排队任务，已发出的运行保持原状。"""
+    return studio.call("POST", "runs/cancel", json={"run_ids": list(run_ids)})
+
+
+def decide_run(ctx, run_id, action, reason=None):
+    root = ctx.find_root()
+    token = root.obj["token"]
+    if (root.get_parameter_source("token") != ParameterSource.COMMANDLINE
+            and root.get_parameter_source("server") != ParameterSource.COMMANDLINE):
+        token = os.environ.get("STUDIO_USER_TOKEN") or token
+    studio = Studio(root.obj["server"], token, root.obj["cache"])
+    with studio.http:
+        result = studio.call("POST", f"runs/{run_id}/{action}", json={"reason": reason} if reason is not None else None)
+    return {k: result[k] for k in ("id", "status", "revision_id", "model_key", "reject_reason")}
+
+
+@run.command("approve")
+@click.argument("run_id", type=click.UUID)
+@click.option("--json", "as_json", is_flag=True)
+@click.pass_context
+def approve_run(ctx, run_id, as_json):
+    """用用户权限批准指定运行，不等待生成。"""
+    emit(decide_run(ctx, run_id.hex, "approve"), as_json or ctx.obj["as_json"])
+
+
+@run.command("reject")
+@click.argument("run_id", type=click.UUID)
+@click.option("--reason", default="")
+@click.option("--json", "as_json", is_flag=True)
+@click.pass_context
+def reject_run(ctx, run_id, reason, as_json):
+    """用用户权限拒绝指定运行。"""
+    emit(decide_run(ctx, run_id.hex, "reject", reason), as_json or ctx.obj["as_json"])
 
 
 @run.command("show")
@@ -385,25 +524,27 @@ def diff_revision(studio, a, b):
 
 @cli.group(invoke_without_command=True)
 @click.option("--slot", "slot_id")
-@click.option("--status", "state", type=click.Choice(["open", "done", "cancelled"]))
+@click.option("--status", "state", type=click.Choice(["open", "done", "cancelled", "pending_approval", "queued", "sent", "failed", "unknown"]))
+@click.option("--id", "request_id", help="仅看这一条委托，等待时不受其他任务影响。")
 @click.option("--wait", "wait_for_request", is_flag=True)
 @click.option("--timeout", type=click.FloatRange(min=0), callback=timeout_value, default=120.0)
 @click.option("--json", "as_json", is_flag=True)
 @click.option("--server")
 @click.option("--token")
 @click.pass_context
-def requests(ctx, slot_id, state, wait_for_request, timeout, as_json, server, token):
+def requests(ctx, slot_id, state, request_id, wait_for_request, timeout, as_json, server, token):
     """查看、等待或结束协作待办。"""
     if ctx.invoked_subcommand is None:
         root = ctx.obj
         studio = Studio(server or root["server"], token or root["token"], root["cache"])
         with studio.http:
-            result = list_requests(studio, slot_id, state, wait_for_request, timeout)
+            result = list_requests(studio, slot_id, state, wait_for_request, timeout, request_id)
         emit(result, as_json or root["as_json"])
 
 
-def list_requests(studio, slot_id, state, wait_for_request, timeout):
-    params = {key: value for key, value in {"slot_id": slot_id, "status": state}.items() if value is not None}
+def list_requests(studio, slot_id, state, wait_for_request, timeout, request_id=None):
+    params = {key: value for key, value in {"slot_id": slot_id, "status": state, "request_id": request_id}.items()
+              if value is not None}
     if not wait_for_request:
         return studio.call("GET", "requests", params=params)
     deadline = monotonic() + timeout
@@ -411,10 +552,10 @@ def list_requests(studio, slot_id, state, wait_for_request, timeout):
         seconds = min(25, max(0, deadline - monotonic()))
         result = studio.call("GET", "requests", params=params | {"wait": True, "timeout": seconds},
                              timeout=seconds + 2)
-        if result["has_open"]:
+        if not result["timed_out"]:
             return result
         if monotonic() >= deadline:
-            raise ArtError("wait_timeout", "等待到期，暂无待处理请求", {"slot_id": slot_id}, 5)
+            raise ArtError("wait_timeout", "等待到期，没有匹配状态的请求", params, 5)
 
 
 @requests.command("finish")
@@ -445,11 +586,15 @@ def coordinates(value, keys):
 @click.option("--rect")
 @click.option("--point")
 @click.option("--reply-to")
+@click.option("--source", type=click.Choice(["suggestion", "user-feedback", "user-decision"]), default="suggestion",
+              help="区分模型建议、转述的用户反馈和用户明确决定。")
 @connected
-def annotate(studio, image_id, text, rect, point, reply_to):
+@with_credit
+def annotate(studio, image_id, text, rect, point, reply_to, source, credit):
     if rect is not None and point is not None:
         raise ArtError("invalid_input", "请选择框选或钉点中的一项")
-    data = {"image_id": image_id, "text": text, "kind": "whole", "reply_to": reply_to}
+    data = {"image_id": image_id, "text": text, "kind": "whole", "reply_to": reply_to,
+            "note_source": source.replace("-", "_"), **credit}
     if rect is not None:
         data |= {"kind": "rect", "rect": coordinates(rect, ("x", "y", "w", "h"))}
     if point is not None:
@@ -640,14 +785,15 @@ def review():
 @click.option("--html", type=EXISTING_FILE)
 @click.option("--question", required=True)
 @connected
-def review_add(studio, slot_id, image_ids, more_images, html, question):
+@with_credit
+def review_add(studio, slot_id, image_ids, more_images, html, question, credit):
     items = [{"image_id": image} for image in (*image_ids, *more_images)]
     if not items and not html:
         raise ArtError("invalid_input", "请提供候选图 ID 或 HTML 文件")
     if html:
         record = studio.add([html])["assets"][0]
         items.append({"html_asset_sha": record["asset_sha"]})
-    return studio.call("POST", "review-sets", json={"slot_id": slot_id, "question": question, "items": items})
+    return studio.call("POST", "review-sets", json={"slot_id": slot_id, "question": question, "items": items, **credit})
 
 
 @cli.command()

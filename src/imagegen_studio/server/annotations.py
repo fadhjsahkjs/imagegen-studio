@@ -4,11 +4,10 @@ import json
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, field_validator
+from pydantic import field_validator
 
-from .auth import require_actor, require_user
+from .auth import Contributor, require_actor, require_user
 from .common import database, encode, invalid, missing, new_id, now
-from .hierarchy import Name
 from .images import image_detail
 from .pixels import Point, Rect
 from .runs import Actor
@@ -21,11 +20,11 @@ QUERY = """WITH numbered AS (
 ) SELECT * FROM numbered"""
 
 
-class AnnotationInput(BaseModel):
+class AnnotationInput(Contributor):
     image_id: str
     kind: Literal["whole", "rect", "point"]
     text: str
-    author: Name | None = None
+    note_source: Literal["suggestion", "user_feedback", "user_decision"] = "suggestion"
     rect: Rect | None = None
     point: Point | None = None
     reply_to: str | None = None
@@ -97,9 +96,11 @@ def add(data: AnnotationInput, request: Request, actor: Actor):
         annotation_id = new_id()
         w3c = {"@context": "http://www.w3.org/ns/anno.jsonld", "id": annotation_id, "type": "Annotation",
                "body": {"type": "TextualBody", "value": data.text}, "target": target_for(data, image)}
-        db.execute("""INSERT INTO annotations (id, image_id, author, actor_kind, kind, w3c_json, reply_to)
-                      VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                   (annotation_id, data.image_id, data.author or actor, actor, data.kind, encode(w3c), data.reply_to))
+        author, model = data.credit(actor)
+        db.execute("""INSERT INTO annotations (id, image_id, author, actor_kind, kind, w3c_json, reply_to,
+                      agent_model, note_source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   (annotation_id, data.image_id, author, actor, data.kind, encode(w3c), data.reply_to, model,
+                    "user_decision" if actor == "user" else data.note_source))
         return annotation_detail(db, annotation_id)
 
 

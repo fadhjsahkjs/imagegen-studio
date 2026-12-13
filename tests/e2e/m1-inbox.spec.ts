@@ -138,6 +138,56 @@ test("中文收件箱核对实发请求、短轮询、切回刷新和整页预�
   await checkWidth(page);
 });
 
+test("排队任务逐个或批量取消，已发出的四张继续执行", async ({ page, request, bench }) => {
+  const slot = await studio<{ branch_id: string }>(request, bench, "/slots/ensure", { project: "并发", name: "四张动作" });
+  await login(page, bench);
+  expect((await request.post(bench.gateway + "/__fake/scenario", {
+    data: { by_model: { parallel: { kind: "slow", delay_seconds: 6 } } },
+  })).ok()).toBeTruthy();
+  const jobs: Generated[] = [];
+  for (let i = 0; i < 7; i++)
+    jobs.push(await studio<Generated>(request, bench, "/submissions", generation(slot.branch_id, "parallel", "动作 " + i)));
+  await page.getByRole("link", { name: "队列", exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: /选择排队任务/ })).toHaveCount(3);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await checkWidth(page);
+  for (const job of jobs.slice(4, 6))
+    await page.getByRole("checkbox", { name: "选择排队任务 " + job.id.slice(0, 8) }).check();
+  await page.getByRole("button", { name: "取消所选排队任务（2）" }).click();
+  await expect(page.getByText("已取消 2 个排队任务")).toBeVisible();
+  await page.getByRole("link", { name: new RegExp(jobs[6].id.slice(0, 8)) }).click();
+  await page.getByRole("button", { name: "取消排队", exact: true }).click();
+  await expect(page.getByText("已取消排队", { exact: true })).toBeVisible();
+  for (const [i, job] of jobs.entries()) {
+    const done = await studio<Generated>(request, bench, "/runs/" + job.id + "/wait?timeout=8");
+    expect(done.status).toBe(i < 4 ? "succeeded" : "cancelled");
+  }
+  expect((await (await request.get(bench.gateway + "/__fake/requests")).json()).requests).toHaveLength(4);
+});
+
+test("交接提示与实际生成状态一致，审批入口只显示一次", async ({ page, request, bench }) => {
+  const { direction_id } = await studio<{ direction_id: string }>(request, bench, "/slots/ensure",
+    { project: "交接", name: "草图" });
+  const slot = await studio<{ id: string; branch_id: string }>(request, bench, "/nodes", {
+    kind: "slot", parent_id: direction_id, name: "预览", approval_required: true,
+  });
+  const task = await studio<{ id: string }>(request, bench, "/requests", {
+    type: "generate", slot_id: slot.id, assigned_to: "Claude", question: "接续预览",
+  });
+  await studio(request, bench, "/submissions", {
+    ...generation(slot.branch_id, "test", "构图"), request_id: task.id, author: "Gemini", agent_model: "test-chat",
+  });
+  await login(page, bench);
+  const entry = page.locator('article[data-kind="request"]');
+  await expect(entry).toContainText("原指定给 Claude");
+  await expect(entry).toContainText("Gemini · test-chat");
+  await expect(entry).toHaveAttribute("data-state", "pending_approval");
+  await expect(page.getByRole("button", { name: "批准", exact: true })).toHaveCount(1);
+  await page.getByRole("button", { name: "拒绝", exact: true }).click();
+  await page.getByRole("button", { name: "确认拒绝" }).click();
+  await expect(entry).toHaveAttribute("data-state", "cancelled");
+});
+
 test("网页用户批准与补录原图", async ({ page, request, bench }) => {
   const parent = await studio<{ direction_id: string }>(request, bench, "/slots/ensure", {
     project: "审批验收", name: "第一个版位",

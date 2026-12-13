@@ -2,10 +2,11 @@ import { createElement, useEffect, useState } from "react";
 import { diffWords } from "diff";
 import "img-comparison-slider";
 import "img-comparison-slider/dist/styles.css";
-import { assetUrl, useResource, type Annotation, type Asset, type Rect, type Reference, type Revision, type Run,
+import { assetUrl, useResource, type Asset, type Rect, type Reference, type Revision, type Run,
   type RunSummary, type Slot, type WorkImage } from "../api";
 import { keyAvailable, Link, Notice } from "../ui";
 import { Icon } from "../icons";
+import { CopyPreview } from "../CopyPreview";
 
 type RevisionDiff = { revision_a: Revision; revision_b: Revision; prompt_changed: boolean; intent_changed: boolean;
   change_note_changed: boolean; refs_changes: { ordinal: number; change: string }[] };
@@ -88,11 +89,12 @@ function preview(image: Candidate, side: string, zoom: number, slot?: string, fa
   </div>;
 }
 
-export function Compare({ slot, image, revision, annotations, anchorVersion, onInspect }: { slot: Slot; image?: WorkImage;
-  revision?: Revision; annotations: Annotation[]; anchorVersion: number; onInspect: (image: WorkImage) => void }) {
+export function Compare({ slot, image, revision, initialLeft, anchorVersion, onInspect }: { slot: Slot; image?: WorkImage;
+  revision?: Revision; initialLeft?: string; anchorVersion: number; onInspect: (image: WorkImage) => void }) {
   const [mode, setMode] = useState<"side" | "slider">("side");
-  const [left, setLeft] = useState("");
+  const [left, setLeft] = useState(initialLeft ?? "");
   const [right, setRight] = useState("");
+  useEffect(() => { setRight(""); }, [image?.id, revision?.id]);
   const [zoom, setZoom] = useState(1);
   const [align, setAlign] = useState(false);
   const anchors = useResource<{ items: Asset[] }>("/anchors");
@@ -107,10 +109,7 @@ export function Compare({ slot, image, revision, annotations, anchorVersion, onI
     earlier.find((item) => item.review_state !== "rejected");
   const b = candidates.find((item) => item.id === right) ?? image ?? candidates.at(-1);
   const a = candidates.find((item) => item.id === left) ?? best ?? candidates.find((item) => item.id !== b?.id) ?? b;
-  const recentNotes = [...annotations].reverse();
-  const rectFor = (item?: Candidate) => item?.face_roi ??
-    recentNotes.find((note) => note.image_id === item?.id && note.rect)?.rect ?? undefined;
-  const rectA = rectFor(a), rectB = rectFor(b);
+  const rectA = a?.face_roi, rectB = b?.face_roi;
   const aligned = Boolean(align && rectA && rectB);
   // A common displayed face width fits both complete images at 1× zoom.
   const faceWidth = aligned && a && b && rectA && rectB ? `min(${100 * zoom * rectA.w / a.width}cqw,
@@ -129,7 +128,7 @@ export function Compare({ slot, image, revision, annotations, anchorVersion, onI
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
   }, [bestId, lockedId]);
-  function facePreview(candidate: Candidate, side: string, rect: Rect | undefined, position?: string) {
+  function facePreview(candidate: Candidate, side: string, rect: Rect | null | undefined, position?: string) {
     return preview(candidate, side, zoom, position, faceWidth && rect ? { rect, width: faceWidth } : undefined);
   }
   function markFace(candidate: Candidate | undefined, side: string) {
@@ -138,10 +137,13 @@ export function Compare({ slot, image, revision, annotations, anchorVersion, onI
     return workImage ? <button onClick={() => onInspect(workImage)}>精审标脸 {side}</button> :
       <Link className="button" to={`/assets/${candidate.asset_sha}?roi=1`}>精审标脸 {side}</Link>;
   }
+  const labels = new Map(slot.branches.flatMap((branch) => branch.revisions.map((entry) =>
+    [entry.id, `${branch.name} #${entry.seq}${branch.archived_at ? "（归档）" : ""}`] as const)));
   function select(side: string, candidate: Candidate | undefined, setValue: (value: string) => void) {
     return <div className="compare-title"><label className="inline-field">候选 {side}<select value={candidate?.id ?? ""} onChange={(event) => setValue(event.target.value)}>
       {!candidates.length && <option value="">无候选图</option>}{candidates.map((item, index) =>
-        <option value={item.id} key={item.id}>{item.locked_anchor ? "锁定锚点" : `成图 ${index + 1}`} · #{item.id.replace(/^anchor-/, "").slice(0, 8)}</option>)}</select></label>
+        <option value={item.id} key={item.id}>{item.locked_anchor ? "锁定锚点" : labels.get(candidateRevision(item) ?? "") ?? `成图 ${index + 1}`} · #{item.id.replace(/^anchor-/, "").slice(0, 8)}</option>)}</select></label>
+      {candidate && <CopyPreview sha={candidate.asset_sha} side={side} />}
       {candidate?.is_final ? <span className="badge final-mark"><Icon name="star" size={13} />定稿</span> : null}</div>;
   }
   return <div className="comparison">

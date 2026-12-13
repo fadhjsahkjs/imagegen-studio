@@ -31,7 +31,8 @@ def anchors(request: Request):
 
 
 def blind_annotations(db, slot_id, annotations):
-    excluded = {item["id"] for item in annotations if item["actor_kind"] == "user"}
+    excluded = {item["id"] for item in annotations if item["actor_kind"] == "user"
+                or item.get("note_source") in {"user_feedback", "user_decision"}}
     # Adopted copies reproduce the original agent text. Only original user-authored
     # wording is private text, while links into either kind of decision are private.
     private_text = [item["text"] for item in annotations if item["id"] in excluded and not item["adopted_from"]]
@@ -41,7 +42,8 @@ def blind_annotations(db, slot_id, annotations):
         UNION ALL SELECT note FROM images WHERE slot_id = ? AND review_state = 'rejected' AND note IS NOT NULL
     """, (slot_id, slot_id))]
     phrases = {" ".join(value.casefold().split()) for value in private_text if value.strip()}
-    phrases.update(("否决理由", "淘汰原因", "拒绝原因"))
+    # Agents also transcribe decisions made in chat. Keep ordinary independent suggestions.
+    phrases.update(("否决理由", "淘汰原因", "拒绝原因", "用户反馈", "用户否决", "用户决定", "用户意见", "用户已确认"))
     excluded.update(item["id"] for item in annotations
                     if any(phrase in " ".join(item["text"].casefold().split()) for phrase in phrases))
     return [item for item in annotations if item["id"] not in excluded and not item["reply_to"]
@@ -60,7 +62,7 @@ def packet_annotations(db, slot_id, images, blind):
         if image_id in image_ids:
             numbers[image_id] = numbers.get(image_id, 0) + 1
             visible.append({key: item[key] for key in (
-                "id", "image_id", "actor_kind", "author", "kind", "text", "w3c", "rect", "point",
+                "id", "image_id", "actor_kind", "author", "agent_model", "kind", "text", "w3c", "rect", "point",
             )} | {"number": numbers[image_id]})
     return visible
 
@@ -107,7 +109,7 @@ def packet_media(db, targets, revisions, annotations, regions):
                           "path": f"crops/image-{index:02d}-{len(seen):02d}.png"})
         explicit_face = next((rect for label, rect in explicit[image_id]
                               if "脸" in label or "face" in label.casefold()), None)
-        face = target["face_roi"] or explicit_face or (notes[-1]["rect"] if notes else None)
+        face = target["face_roi"] or explicit_face
         for n, anchor in enumerate(locked, 1):
             anchor_face = anchor["face_roi"]
             scale = face["w"] / anchor_face["w"] if face and anchor_face else None

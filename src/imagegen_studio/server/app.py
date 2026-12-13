@@ -11,7 +11,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from .. import __version__
 from ..config import Settings
+from . import releases
 from ..db.connection import connect
 from ..db.migrator import migrate
 from . import annotations, assets, auth, diffs, fft_routes, hierarchy, images, imports, inbox, packets, requests, resolve, runs
@@ -56,7 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await scheduler.stop()
             app.state.startup = None
 
-    app = FastAPI(lifespan=lifespan, openapi_url=None, docs_url=None, redoc_url=None)
+    app = FastAPI(lifespan=lifespan, version=__version__, openapi_url=None, docs_url=None, redoc_url=None)
     app.state.settings = settings
     app.state.startup = None
     app.state.scheduler = scheduler
@@ -78,6 +80,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         with closing(connect(settings.db_path)) as connection:
             return {
                 "ok": True,
+                "version": __version__,
                 **request.app.state.startup,
                 "journal_mode": connection.execute("PRAGMA journal_mode").fetchone()[0],
                 "foreign_keys": connection.execute("PRAGMA foreign_keys").fetchone()[0],
@@ -87,7 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def session(actor: Annotated[ActorKind, Depends(require_actor)]) -> dict:
         return {"ok": True, "actor_kind": actor}
 
-    for router in (auth.router, assets.router, hierarchy.router, runs.router, inbox.router, requests.router,
+    for router in (auth.router, releases.router, assets.router, hierarchy.router, runs.router, inbox.router, requests.router,
                    annotations.router, images.router, imports.router, packets.router, diffs.router, fft_routes.router,
                    resolve.router):
         app.include_router(router, prefix="/api/v1")

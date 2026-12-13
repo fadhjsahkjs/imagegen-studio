@@ -177,7 +177,8 @@ class Scheduler:
     async def poll(self):
         while True:
             try:
-                while claim := self.claim():
+                # Keep the whole generation pipeline bounded, including decoding and saving outputs.
+                while len(self.work) < self.settings.max_concurrency and (claim := self.claim()):
                     self.in_flight[claim[1]] += 1
                     task = asyncio.create_task(self.send(*claim))
                     self.work.add(task)

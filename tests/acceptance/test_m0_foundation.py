@@ -17,6 +17,7 @@ from time import monotonic
 import httpx
 import pytest
 import uvicorn
+from imagegen_studio import __version__
 from click.testing import CliRunner
 from PIL import Image
 
@@ -66,7 +67,7 @@ def test_server_initializes_storage_and_recovers_only_sent_runs(tmp_path):
         response = client.get("/api/v1/health")
         assert response.status_code == 200
         assert response.json() == {
-            "ok": True, "schema_version": 4, "journal_mode": "wal",
+            "ok": True, "version": __version__, "schema_version": 5, "journal_mode": "wal",
             "foreign_keys": 1, "recovered_sent_runs": 0, "scheduler_enabled": False,
         }
         assert settings.db_path.is_file()
@@ -112,7 +113,7 @@ def test_server_initializes_storage_and_recovers_only_sent_runs(tmp_path):
 
     with studio_client(settings) as client:
         health = client.get("/api/v1/health").json()
-        assert health["schema_version"] == 4
+        assert health["schema_version"] == 5
         assert health["recovered_sent_runs"] == 1
         with closing(connect(settings.db_path)) as db:
             records = {row["id"]: row for row in db.execute("SELECT * FROM runs")}
@@ -133,7 +134,7 @@ def test_server_initializes_storage_and_recovers_only_sent_runs(tmp_path):
 
 def test_nullable_json_checks_allow_sql_null(tmp_path):
     path = tmp_path / "studio.sqlite"
-    assert migrator.migrate(path) == 4
+    assert migrator.migrate(path) == 5
     nullable_checks = set()
     with closing(connect(path)) as db:
         for table, sql in db.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table'"):
@@ -255,18 +256,26 @@ def test_version_three_upgrade_preserves_library_and_allows_nullable_writes(vers
         assert len(old_objects) == 6
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
 
-    assert migrator.migrate(settings.db_path) == 4
+    assert migrator.migrate(settings.db_path) == 5
     with closing(connect(settings.db_path)) as db:
         actual_tables = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
-        assert sorted(actual_tables) == sorted(tables)
+        assert sorted(actual_tables) == sorted([*tables, "handoff_notes"])
         for table, previous in old_rows.items():
             actual = db.execute(f'SELECT rowid, * FROM "{table}" ORDER BY rowid').fetchall()
             if table == "schema_migrations":
+                newest = actual.pop()
+                assert (newest["version"], newest["name"]) == (5, "0005_conversation.sql")
                 migration = actual.pop()
                 assert (migration["version"], migration["name"]) == (4, "0004_nullable_json_checks.sql")
-            assert actual == previous, table
+            new_fields = {"revisions": ["agent_model"], "runs": ["submitted_by", "agent_model"],
+                          "review_sets": ["agent_model"], "annotations": ["agent_model", "note_source"]}
+            assert [dict(r) for r in actual] == [
+                dict(r) | dict.fromkeys(new_fields.get(table, [])) for r in previous
+            ], table
             assert db.execute("SELECT * FROM pragma_foreign_key_list(?)", (table,)).fetchall() == old_fks[table]
-        assert db.execute(index_sql).fetchall() == old_indexes
+        indexes = db.execute(index_sql).fetchall()
+        assert [row for row in indexes if row["tbl_name"] != "handoff_notes"] == old_indexes
+        assert any(row["name"] == "handoff_by_slot" for row in indexes)
         assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
     assert {path: (settings.data_dir / path).read_bytes() for path in old_objects} == old_objects
@@ -308,7 +317,7 @@ def test_version_two_upgrade_keeps_existing_import_batch(tmp_path, monkeypatch):
     migrate_with_historical_package(path, tmp_path, monkeypatch, 2)
     with closing(connect(path)) as db:
         db.execute("INSERT INTO import_batches (id, source, manifest_sha) VALUES ('batch', 'archive', 'manifest')")
-    assert migrator.migrate(path) == 4
+    assert migrator.migrate(path) == 5
     with closing(connect(path)) as db:
         assert tuple(db.execute("SELECT id, source, manifest_sha, report_json FROM import_batches").fetchone()) == (
             "batch", "archive", "manifest", None,
@@ -330,7 +339,7 @@ def test_migration_rolls_back_on_foreign_key_violation(version_three_library):
         assert db.execute("SELECT * FROM sqlite_master ORDER BY name").fetchall() == old_schema
         assert db.execute("SELECT batch_id FROM import_records WHERE id = 42").fetchone()[0] == "missing"
         db.execute("UPDATE import_records SET batch_id = 'batch' WHERE id = 42")
-    assert migrator.migrate(settings.db_path) == 4
+    assert migrator.migrate(settings.db_path) == 5
 
 
 def test_settings_cli_and_authentication(tmp_path):
@@ -343,7 +352,8 @@ def test_settings_cli_and_authentication(tmp_path):
         "STUDIO_MODEL_POLICIES": '{"model-x":{"concurrency":2,"retry_whitelist":["rate_limit"]}}',
     }, data_dir=tmp_path / "studio")
     assert settings.cpa_origin == "http://127.0.0.1:1"
-    assert settings.default_model_policy.concurrency == 1
+    assert settings.default_model_policy.concurrency == 4
+    assert settings.max_concurrency == 6
     assert settings.default_model_policy.max_retries == 0
     assert settings.model_policies["model-x"].concurrency == 2
     assert settings.model_policies["model-x"].max_retries == 0
@@ -365,10 +375,10 @@ def test_settings_cli_and_authentication(tmp_path):
 
     result = CliRunner().invoke(cli, ["--json", "--version"])
     assert result.exit_code == 0
-    assert json.loads(result.output) == {"ok": True, "data": {"version": "0.1.0"}}
+    assert json.loads(result.output) == {"ok": True, "data": {"version": __version__}}
     result = CliRunner().invoke(cli, ["--json"])
     assert result.exit_code == 0
-    assert "M1" in json.loads(result.output)["data"]["message"]
+    assert __version__ in json.loads(result.output)["data"]["message"]
 
 
 @pytest.fixture

@@ -26,6 +26,75 @@ async function getSlot(request: APIRequestContext, bench: Workbench) {
   return studio<Slot>(request, bench, "/slots/ensure", { project: "露娜壁纸", name: "掀头纱", subject: "壁纸", direction: "抬手" });
 }
 
+test("多模型改稿冲突后，保留草稿和来源在原分支继续", async ({ page, request, bench }) => {
+  const slot = await getSlot(request, bench);
+  const original = await submit(request, bench, recipe(slot, "同渠道", "原稿"));
+  await openWorkbench(page, bench);
+  await page.getByRole("button", { name: "配方与批注", exact: true }).click();
+  const drawer = page.getByRole("complementary", { name: "配方与批注抽屉" });
+  await drawer.getByRole("button", { name: "编辑配方" }).click();
+  const prompt = drawer.getByRole("textbox", { name: "提示词", exact: true });
+  await prompt.fill("保留暖色");
+  const other = await submit(request, bench, recipe(slot, "同渠道", "另一个会话提交"));
+  const send = drawer.getByRole("button", { name: "直接发" });
+  await send.click();
+  await expect(send).toBeDisabled();
+  await drawer.getByText(/查看新修订 #2/).click();
+  await expect(drawer.getByText("另一个会话提交")).toBeVisible();
+  await drawer.getByRole("button", { name: "保留草稿并继续当前分支" }).click();
+  await expect(prompt).toHaveValue("保留暖色");
+  const readSlot = () => studio<{ runs: Run[]; branches: { id: string; revisions:
+    { prompt: string; id: string; parent_id: string }[] }[] }>(request, bench, "/slots/" + slot.slot_id);
+  expect((await readSlot()).runs).toHaveLength(2);
+  await send.click();
+  await expect(page.getByRole("heading", { name: "#3 候选图" })).toBeVisible();
+  const result = await readSlot();
+  expect(result.runs).toHaveLength(3);
+  expect(result.branches).toHaveLength(1);
+  expect(result.branches[0].id).toBe(slot.branch_id);
+  expect(result.branches[0].revisions[0]).toMatchObject({ prompt: "保留暖色", parent_id: original.revision_id });
+  expect(result.branches[0].revisions[1].id).toBe(other.revision_id);
+});
+
+test("分支改名和归档可恢复，历史图片可精审", async ({ page, request, bench }) => {
+  const slot = await getSlot(request, bench);
+  const bid = (await studio<{ id: string }>(request, bench, `/slots/${slot.slot_id}/branches/ensure`, { name: "探索" })).id;
+  const run = await submit(request, bench, recipe({ ...slot, branch_id: bid }, "测试", "月色"));
+  const loose = await addAsset(request, bench, readFileSync(sample("a2.png")), "image/png");
+  await studio(request, bench, "/operations/import", { slot_id: slot.slot_id, output_asset_sha: loose,
+    kind: "独立导入", inputs: [] });
+  await login(page, bench);
+  const url = `${bench.studio}/slots/${slot.slot_id}?image=${run.images[0].id}`;
+  await page.goto(url);
+  const select = page.getByRole("combobox", { name: "分支", exact: true });
+  await expect(select).toHaveValue(bid);
+  await expect(page.getByRole("combobox", { name: "当前图片" })).toHaveCount(0);
+  await page.getByRole("button", { name: /版位独立图/ }).click();
+  await expect(page.getByAltText("当前成图")).toHaveAttribute("src", new RegExp(loose));
+  await page.getByRole("button", { name: "返回分支" }).click();
+  await expect(page.locator(".work-thumb img")).toHaveCount(1);
+  await expect(page.locator(".work-thumb img")).toHaveAttribute("src", new RegExp(run.images[0].asset_sha));
+  const manage = page.getByRole("button", { name: "管理分支" });
+  await manage.click();
+  await expect(page.getByLabel("分支名 main")).toBeDisabled();
+  await page.getByLabel("分支名 探索").fill("claude");
+  await page.getByRole("button", { name: "改名", exact: true }).click();
+  await expect(page.getByLabel("分支名 claude")).toBeVisible();
+  await page.getByRole("button", { name: "归档", exact: true }).click();
+  await expect(select).toHaveValue(slot.branch_id);
+  await expect(select.locator("option")).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByText(/正在查看已归档分支/)).toBeVisible();
+  await expect(page.getByRole("img", { name: "当前成图" })).toBeVisible();
+  await manage.click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await checkWidth(page);
+  await page.getByRole("button", { name: "恢复", exact: true }).click();
+  await expect(page.getByText(/已恢复「claude」/)).toBeVisible();
+  await expect(select).toHaveValue(bid);
+  await expect(select.locator("option")).toHaveCount(2);
+});
+
 async function submit(request: APIRequestContext, bench: Workbench, data: unknown, revisionId?: string) {
   const run = await studio<Run>(request, bench, revisionId ? "/runs" : "/submissions",
     revisionId ? { revision_id: revisionId, literal: data } : data);

@@ -18,6 +18,59 @@ def user(settings):
     return {"headers": {"Authorization": f"Bearer {settings.user_token}"}}
 
 
+def test_branch_lifecycle_and_reuse(tmp_path, gateway):
+    settings = settings_for(tmp_path, gateway)
+    with workbench(settings) as client:
+        slot = create_slot(client)
+        sid = slot["slot_id"]
+        path = f"/slots/{sid}/branches"
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            branches = list(pool.map(lambda _: api(client, "POST", path + "/ensure", {"name": "claude"}), range(4)))
+        bid = branches[0]["id"]
+        assert {b["id"] for b in branches} == {bid}
+        cache = tmp_path / "cli"
+        assert art(client, settings, cache, "branch", "ensure", "claude", "--slot", sid)["id"] == bid
+        assert len(art(client, settings, cache, "branch", "list", "--slot", sid)["items"]) == 2
+        archive = {"action": "archive"}
+        api(client, "PATCH", f"/branches/{slot['branch_id']}", archive, status=409)
+        assert art(client, settings, cache, "branch", "rename", bid, "探索")["name"] == "探索"
+        recipe = generation({"branch_id": bid})
+        first = await_run(client, submit(client, recipe))
+        draft = submit(client, recipe, draft=True)
+        delegate = {"type": "generate", "slot_id": sid, "revision_id": first["revision_id"]}
+        task = api(client, "POST", "/requests", delegate, status=201)
+        api(client, "PATCH", f"/branches/{bid}", archive, status=409)
+        api(client, "POST", f"/requests/{task['id']}/cancel")
+        assert art(client, settings, cache, "branch", "archive", bid)["archived_at"]
+        api(client, "POST", "/requests", delegate, status=409)
+        api(client, "POST", "/runs", {"revision_id": first["revision_id"]}, status=409)
+        api(client, "POST", f"/runs/{draft['id']}/submit", status=409)
+        api(client, "POST", path + "/ensure", {"name": "探索"}, status=409)
+        assert api(client, "GET", "/status")["items"][0]["latest_revision"] is None
+        api(client, "POST", "/nodes", {"kind": "branch", "parent_id": sid, "name": "探索"}, status=201)
+        api(client, "PATCH", f"/branches/{bid}", {"action": "restore"}, status=409)
+        restored = art(client, settings, cache, "branch", "restore", bid, "--name", "claude")
+        assert restored["id"] == bid and restored["head_revision_id"] == draft["revision_id"]
+        assert api(client, "GET", f"/runs/{first['id']}")["images"] == first["images"]
+        await_run(client, api(client, "POST", f"/runs/{draft['id']}/submit"))
+        edit = {"action": "direct", "branch_id": bid, "base_run_id": first["id"],
+                "expected_head": draft["revision_id"], "prompt": "回到第一版本", "refs": []}
+        result = api(client, "POST", f"/slots/{sid}/edits", edit, status=201, **user(settings))
+        assert result["revision"]["parent_id"] == first["revision_id"]
+        await_run(client, result["run"])
+        api(client, "PATCH", f"/slots/{sid}/settings", {"approval_required": True}, **user(settings))
+        waiting = submit(client, recipe)
+        assert waiting["status"] == "pending_approval"
+        api(client, "PATCH", f"/branches/{bid}", archive, status=409)
+        api(client, "POST", f"/runs/{waiting['id']}/reject", **user(settings))
+        # Competing a new run against archiving must produce exactly one winner.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            closing = pool.submit(client.patch, f"/api/v1/branches/{bid}", json=archive)
+            running = pool.submit(client.post, "/api/v1/runs", json={"revision_id": first["revision_id"]})
+            pair = closing.result(timeout=8).status_code, running.result(timeout=8).status_code
+        assert pair in ((200, 409), (409, 201))
+
+
 def edit_recipe(slot, shas, prompt="保留眼神，抬起头纱。", model="edits-v1"):
     return {"branch_id": slot["branch_id"], "prompt": prompt, "intent": "保持人物一致",
             "change_note": "首轮配方", "refs": [{"asset_sha": sha, "role": f"参考 {i}", "instruction": f"分工 {i}"}
@@ -156,6 +209,51 @@ def test_edits_direct_delegate_and_single_binding(tmp_path, gateway):
         art(client, settings, cache, "requests", "--wait", "--timeout", "0.1", exit_code=5)
 
 
+def test_conversation_handoff_without_claim_and_real_progress(tmp_path, gateway, monkeypatch):
+    settings = settings_for(tmp_path, gateway)
+    cache = tmp_path / "cache"
+    with workbench(settings) as client:
+        slot = create_slot(client)
+        sid = slot["slot_id"]
+        file = write_recipe(tmp_path, generation(slot))
+        first = art(client, settings, cache, "submit", "-f", file, "--agent", "Claude",
+                    "--agent-model", "talk-model", "--wait")
+        image = first["images"][0]["id"]
+        monkeypatch.setenv("STUDIO_AGENT_NAME", "Gemini")
+        art(client, settings, cache, "handoff", "--slot", sid, "--text", "保留表情，下一轮只讨论构图")
+        art(client, settings, cache, "review", "add", "--slot", sid, "--images", image, "--question", "脸部如何？")
+        art(client, settings, cache, "annotate", "--image", image, "--source", "user-feedback", "--text", "保留这张的表情")
+        assert not api(client, "GET", f"/packets/manifest?run_id={first['id']}&blind=true")["annotations"]
+        api(client, "PATCH", f"/slots/{sid}/settings", {"approval_required": True}, **user(settings))
+        task = api(client, "POST", "/requests", {"slot_id": sid, "type": "generate",
+                   "revision_id": first["revision_id"], "assigned_to": "Claude"}, status=201)
+        qid = task["id"]
+        second = art(client, settings, cache, "submit", "-f", file, "--request", qid, "--agent", "Codex",
+                     "--agent-model", "Astra", "--wait")
+        assert second["status"] == "pending_approval"
+        handoff = art(client, settings, cache, "resume")
+        assert handoff["handoffs"][0]["summary"] == "保留表情，下一轮只讨论构图"
+        assert handoff["handoffs"][0]["author"] == "Gemini"
+        assert handoff["recent_revisions"][0]["author"] == "Claude"
+        assert handoff["recent_revisions"][0]["agent_model"] == "talk-model"
+        assert handoff["recent_reviews"][0]["author"] == "Gemini"
+        assert handoff["unresolved_notes"][0]["note_source"] == "user_feedback"
+        [active] = handoff["requests"]
+        assert active["submitted_by"] == "Codex" and active["agent_model"] == "Astra"
+        assert active["status"] == "pending_approval" and active["finished_at"] is None
+        assert active["assigned_to"] == "Claude" and "Claude" in active["assignment_hint"]
+        api(client, "POST", f"/runs/{second['id']}/reject", {"reason": "换方案"}, **user(settings))
+        feed = api(client, "GET", "/inbox")["items"]
+        assert next(r for r in feed if r["item_id"] == qid)["status"] == "cancelled"
+        assert api(client, "GET", "/requests?status=done")["items"] == []
+        task2 = api(client, "POST", "/requests", {"slot_id": sid, "type": "review"}, status=201)
+        art(client, settings, cache, "requests", "finish", task2["id"])
+        matched = art(client, settings, cache, "requests", "--status", "done", "--id", task2["id"],
+                      "--wait", "--timeout", "0")
+        assert not matched["timed_out"] and matched["items"][0]["id"] == task2["id"]
+        assert len(request_log(gateway)) == 1
+
+
 def test_independent_review_final_and_w3c_decisions(tmp_path, gateway):
     settings = settings_for(tmp_path, gateway)
     cache = tmp_path / "cache"
@@ -262,6 +360,8 @@ def test_two_machine_diffs_and_packets(tmp_path, gateway):
         latest = art(client, settings, cache_b, "status")["items"][0]
         assert latest["slot_id"] == slot_id and latest["latest_revision"]["id"] == second["revision_id"]
         assert latest["unresolved_annotations_count"] == 6 and latest["open_requests_count"] == 2
+        for text in ("【废稿 / 用户否决记录】不要这张", "【用户反馈｜线条已到位】"):
+            art(client, settings, cache_a, "annotate", "--image", image, "--text", text)
         manifest = api(client, "GET", f"/packets/manifest?request_id={blind['id']}&blind=false")
         serialized = json.dumps(manifest, ensure_ascii=False)
         assert manifest["blind"] and [item["id"] for item in manifest["annotations"]] == [suggestion["id"]]

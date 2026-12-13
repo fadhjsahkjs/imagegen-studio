@@ -128,6 +128,10 @@ def write_packet(studio, manifest, out):
             if item["resolved_at"]:
                 state += " · 已解决"
         actor = "用户决定" if item["actor_kind"] == "user" else "agent 建议"
+        if item["actor_kind"] == "agent":
+            actor = {"user_feedback": "代记用户反馈", "user_decision": "代记用户决定"}.get(item.get("note_source"), actor)
+        if item.get("agent_model"):
+            actor += f" · {item['agent_model']}"
         lines += [f"- 成图 {image_numbers[item['image_id']]} #{item['number']} · {actor} · {item['author']}{coords}{state}",
                   "  " + item["text"].replace("\n", "\n  ")]
     if manifest.get("rejections"):

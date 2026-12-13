@@ -115,14 +115,16 @@ export function assetUrl(sha: string, suffix: string) {
 }
 
 export type AssetImage = { id: string; asset_sha: string; ordinal: number; width?: number; height?: number };
-export type ReviewItem = { ordinal: number; image_id: string | null; html_asset_sha: string | null; asset_sha: string };
-export type Review = { id: string; question: string | null; items: ReviewItem[] };
+export type ReviewItem = { ordinal: number; image_id: string | null; slot_id: string | null; html_asset_sha: string | null; asset_sha: string };
+export type Review = { id: string; question: string | null; items: ReviewItem[]; author?: string; agent_model?: string | null };
 export type Part = { name: string; value: string } | { name: string; asset_sha: string; filename: string; mime: string };
 export type Literal = { endpoint: string } & (
   { encoding: "json"; body: Record<string, unknown> } | { encoding: "multipart"; parts: Part[] }
 );
 export type RunSummary = {
+  submitted_by?: string | null; agent_model?: string | null;
   id: string; slot_id: string; revision_id: string; status: string; model_key: string; endpoint: string; created_at: string;
+  slot_name?: string; branch_name?: string; revision_seq?: number;
   elapsed_ms?: number | null; request_size?: unknown; request_quality?: unknown;
 };
 export type Attempt = {
@@ -134,6 +136,7 @@ export type Run = RunSummary & {
   cpa_request_id: string | null; stop_reason: string | null; reject_reason: string | null;
 };
 export type FeedItem = {
+  author?: string | null; agent_model?: string | null; assigned_to?: string | null; run_id?: string | null;
   item_kind: "review_set" | "run" | "request"; item_id: string; created_at: string; needs_action: boolean;
   slot_id: string | null;
   is_read: boolean; question: string | null; status: string | null; model_key: string | null;
@@ -158,6 +161,7 @@ export type Slot = Named & {
 export type Branch = Named & { head_revision_id: string | null; revisions: Revision[]; archived_at: string | null };
 export type Reference = { asset_sha: string; role: string; instruction: string };
 export type Revision = { id: string; seq: number; branch_id: string; parent_id: string | null; prompt: string; author: string;
+  agent_model?: string | null;
   intent: string; change_note: string; binding_status: "bound" | "needs_agent"; refs: Reference[]; base_literal: Literal | null };
 export type ReviewState = "unreviewed" | "shortlisted" | "rejected";
 export type WorkImage = AssetImage & { width: number; height: number; review_state: ReviewState;
@@ -178,6 +182,7 @@ export type AssetUses = {
   images: { slot_id: string; image_id: string; origin: string; is_final: boolean }[];
 };
 export type Annotation = { id: string; image_id: string; number: number; text: string; rect: Rect | null; point: Point | null;
+  agent_model?: string | null; note_source?: string | null;
   kind: "whole" | "rect" | "point"; actor_kind: "user" | "agent"; author: string; reply_to: string | null;
   adopted_from: string | null; disposition: "adopted" | "ignored" | null; resolved_at: string | null };
 export type Lineage = { image: WorkImage; source_recorded: boolean; run?: Run; revision?: Revision;
@@ -185,4 +190,5 @@ export type Lineage = { image: WorkImage; source_recorded: boolean; run?: Run; r
     note: string | null; scale_factor: number | null; params: Record<string, unknown> };
   inputs?: { ordinal: number; asset_sha: string; image_id: string | null; role: string; lineage: Lineage | null }[] };
 export type WorkRequest = { id: string; revision_id: string | null; status: string; type: "review" | "generate";
+  assigned_to: string | null; submitted_by: string | null; agent_model: string | null;
   question: string | null; run_id: string | null; run_status: string | null };

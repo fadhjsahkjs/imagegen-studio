@@ -72,6 +72,11 @@ test("暗房与美术馆主题、参考图联动、候选交互和双视口", as
   const picked = canvas.locator(".work-card.chosen");
   const other = canvas.locator(".work-card:not(.chosen)");
   await expect(other.locator(".work-card-actions")).toBeHidden();
+  const filmImages = canvas.locator(".film-images img");
+  await filmImages.nth(1).click();
+  await expect(picked.locator(".work-thumb img")).toHaveAttribute("src", new RegExp(second));
+  await filmImages.first().click();
+  await expect(picked.locator(".work-thumb img")).toHaveAttribute("src", new RegExp(first));
   await other.hover();
   await expect(other.getByRole("button", { name: "精审", exact: true })).toBeVisible();
   await page.mouse.move(2, 2);
@@ -112,9 +117,29 @@ test("暗房与美术馆主题、参考图联动、候选交互和双视口", as
 
   await page.keyboard.press("]");
   await page.keyboard.press("Enter");
+  const current = canvas.getByRole("img", { name: "当前成图" });
+  const picker = canvas.getByRole("combobox", { name: "当前图片" });
+  await picker.selectOption(completed.images[1].id);
+  await expect(current).toHaveAttribute("src", new RegExp(second));
+  await picker.selectOption(completed.images[0].id);
+  await expect(current).toHaveAttribute("src", new RegExp(first));
+  await current.evaluate((img) => img.addEventListener("contextmenu", (event) => {
+    img.setAttribute("data-native-menu", String(!event.defaultPrevented));
+  }));
+  await current.click({ button: "right" });
+  await expect(current).toHaveAttribute("data-native-menu", "true");
+  await canvas.getByRole("button", { name: "右键复制原图" }).click();
+  const dialog = page.getByRole("dialog", { name: "无批注原图" });
+  await expect(dialog.getByRole("img")).toHaveAttribute("src", new RegExp(first + "/content$"));
+  await expect.poll(() => dialog.getByRole("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await dialog.getByRole("button", { name: "关闭" }).click();
   await canvas.getByRole("button", { name: "1:1 原像素精审" }).click();
   const marker = canvas.locator(".original-markers").getByTestId("annotation-rect");
   await expect(marker.getByRole("button", { name: /位置 1/ })).toBeVisible();
+  await canvas.locator(".original-viewer").click({ button: "right" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
   const zoomedWidth = 64 * 1.4;
   await canvas.getByRole("button", { name: "放大原图" }).click();
   await expect.poll(async () => (await marker.boundingBox())!.width).toBeCloseTo(zoomedWidth, 0);
@@ -140,6 +165,14 @@ test("暗房与美术馆主题、参考图联动、候选交互和双视口", as
   await jump.press("Enter");
   await expect(page).toHaveURL(`${bench.studio}/review-sets/${review.id}`);
   await checkWidth(page);
+  await page.getByRole("link", { name: "并排对比这两张" }).click();
+  await expect(canvas.getByRole("img", { name: "对比 A" })).toHaveAttribute("src", new RegExp(first));
+  await expect(canvas.getByRole("img", { name: "对比 B" })).toHaveAttribute("src", new RegExp(second));
+  await canvas.getByRole("button", { name: "同尺度锚点对齐" }).click();
+  await expect(canvas.getByText(/未匹配尺度/)).toBeVisible();
+  await page.goBack();
+  await page.getByRole("link", { name: "精审第 2 张" }).click();
+  await expect(current).toHaveAttribute("src", new RegExp(second));
   const uuid = run.id.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
   const result = await studio<Resolved>(request, bench, `/resolve?q=${uuid}`, undefined, userToken);
   expect(result).toMatchObject({ id: run.id, kind: "run", slot_id, url: `/runs/${run.id}` });

@@ -30,12 +30,15 @@ export function RecipePanel({ slot, branch, revision, focusedRun, requests, visi
   const [draft, setDraft] = useState<Draft>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [conflicted, setConflicted] = useState(false);
+  const [conflictHead, setConflictHead] = useState("");
+  const conflicted = Boolean(conflictHead);
+  const latest = useResource<Revision>(conflictHead ? `/revisions/${conflictHead}` : "");
   const [forkName, setForkName] = useState("");
   const anchors = useResource<{ items: Asset[] }>(draft ? "/anchors" : "");
   const ownRevision = slot.branches.flatMap((item) => item.revisions).find((item) => item.id === run?.revision_id);
   const recipe = revision ?? ownRevision;
   const baseline = slot.runs.find((item) => item.id === draft?.base);
+  const inactiveDraft = !!draft && (branch?.id !== draft.branchId || Boolean(branch.archived_at));
   const directReason = !draft ? "" : draft.changes.trim() ? "模型、渠道或参数有改动，请交给 agent。" :
     JSON.stringify(draft.refs.map(cleanRef)) !== JSON.stringify(draft.baseRefs.map(cleanRef)) ?
       "参考图的内容、顺位或分工有改动，请交给 agent。" : "";
@@ -46,7 +49,7 @@ export function RecipePanel({ slot, branch, revision, focusedRun, requests, visi
       intent: recipe.intent, note: "", refs: recipe.refs.map(cleanRef), baseRefs: ownRevision.refs.map(cleanRef),
       changes: "", question: "", assignedTo: "" });
     setError("");
-    setConflicted(false);
+    setConflictHead("");
   }
 
   function update(fields: Partial<Draft>) {
@@ -76,11 +79,12 @@ export function RecipePanel({ slot, branch, revision, focusedRun, requests, visi
           requested_changes: draft.changes.trim() || null } : {}),
       });
       setDraft(undefined);
-      setConflicted(false);
+      setConflictHead("");
       await onSaved(result.revision, result.run?.status === "pending_approval" ? "修订已保存，运行待批" :
         result.run ? "修订已保存，运行已排队" : "修订已保存，已交给 agent");
     } catch (reason) {
-      setConflicted(reason instanceof HttpError && reason.status === 409);
+      const head = reason instanceof HttpError && reason.status === 409 ? reason.details?.head_revision_id : undefined;
+      setConflictHead(typeof head === "string" ? head : "");
       setError(reason instanceof TypeError || reason instanceof SyntaxError ? "提交结果未确认，请刷新版位查看最近修订" : message(reason));
     } finally { setBusy(false); }
   }
@@ -101,7 +105,7 @@ export function RecipePanel({ slot, branch, revision, focusedRun, requests, visi
       <ImageDimensions key={image.id} width={image.width} height={image.height} run={run} />)}</div>}
     {detail.data && <details className="request-disclosure"><summary>{ownRuns.length ? "实发请求原文" : "上版请求，仅供对照"}</summary>
       <LiteralView literal={detail.data.literal} sent={detail.data.attempts.length > 0} /></details>}
-    {!draft && <button className="primary" disabled={!run || run.status !== "succeeded" || !branch} onClick={() => run && start(run)}>编辑配方</button>}
+    {!draft && <button className="primary" disabled={!run || run.status !== "succeeded" || !branch || Boolean(branch.archived_at)} onClick={() => run && start(run)}>编辑配方</button>}
     {!run && <p className="meta">可从本版位已完成的运行开始编辑配方。</p>}
     {draft && <div className="recipe-edit work-form">
       <h3>编辑配方</h3>
@@ -139,22 +143,33 @@ export function RecipePanel({ slot, branch, revision, focusedRun, requests, visi
         <option key={item.sha256} value={item.sha256}>{item.sha256.slice(0, 12)} · {item.width} × {item.height}</option>)}</select></label>}
       <label>模型、渠道或参数说明<input value={draft.changes} onChange={(event) => update({ changes: event.target.value })} /></label>
       <label>给 agent 的问题<input value={draft.question} onChange={(event) => update({ question: event.target.value })} /></label>
-      <label>指定对象<input value={draft.assignedTo} onChange={(event) => update({ assignedTo: event.target.value })} /></label>
+      <label>指定对象<input placeholder="可选，仅作交接提示" value={draft.assignedTo} onChange={(event) => update({ assignedTo: event.target.value })} /></label>
       {directReason && <p className="work-notice">{directReason}</p>}
       <Notice error={error} />
       {conflicted && <div className="work-form">
         <p>分支已有新修订，当前草稿已保留。</p>
+        <Notice error={latest.error} loading={latest.loading} />
+        {latest.error && <button onClick={() => void latest.refresh()}>重新读取最新修订</button>}
+        {latest.data?.id === conflictHead && <>
+          <details><summary>查看新修订 #{latest.data.seq} · {latest.data.change_note || latest.data.intent || latest.data.author}</summary>
+            <p className="literal-value">{latest.data.prompt}</p></details>
+          <p className="meta">保留原配方和参考图，继续时会新增修订，不覆盖其他人的版本。核对后再发图。</p>
+          <button disabled={busy || inactiveDraft} onClick={() => {
+            update({ head: conflictHead }); setConflictHead(""); setError("");
+          }}>保留草稿并继续当前分支</button>
+        </>}
         <label>另开分支名称<input value={forkName} onChange={(event) => setForkName(event.target.value)} /></label>
         <button disabled={busy || !forkName.trim()} onClick={async () => {
           setBusy(true);
-          try { update({ branchId: await onBranch(forkName), head: null }); setConflicted(false); setError(""); }
+          try { update({ branchId: await onBranch(forkName), head: null }); setConflictHead(""); setError(""); }
           catch (reason) { setError(message(reason)); }
           finally { setBusy(false); }
         }}>保留草稿并新建分支</button>
       </div>}
       <div className="actions recipe-submit">
-        <button className="primary" disabled={busy || conflicted || Boolean(directReason)} onClick={() => void save("direct")}><Icon name="arrow" />直接发</button>
-        <button disabled={busy || conflicted || draft.refs.some((ref) => !/^[a-f0-9]{64}$/.test(ref.asset_sha.trim()))}
+        {inactiveDraft && <p className="work-notice">请先切回草稿所属分支，已归档的分支可在管理分支中恢复。</p>}
+        <button className="primary" disabled={busy || inactiveDraft || conflicted || Boolean(directReason)} onClick={() => void save("direct")}><Icon name="arrow" />直接发</button>
+        <button disabled={busy || inactiveDraft || conflicted || draft.refs.some((ref) => !/^[a-f0-9]{64}$/.test(ref.asset_sha.trim()))}
           onClick={() => void save("delegate")}>交给 agent</button>
         <button disabled={busy} onClick={() => { setDraft(undefined); setError(""); }}>关闭编辑</button>
       </div>
@@ -162,6 +177,8 @@ export function RecipePanel({ slot, branch, revision, focusedRun, requests, visi
     {!!requests.length && <><h3>协作待办</h3><ul className="work-requests">{requests.map((item) => <li key={item.id}>
       <div className="actions"><strong>{item.type === "generate" ? "发图委托" : "审图待办"}</strong><Status state={item.status} />
         {item.run_id && <Link to={`/runs/${item.run_id}`}>查看关联运行</Link>}</div>
+      {item.assigned_to && <p className="meta">原指定给 {item.assigned_to} · 可由其他会话接续</p>}
+      {item.submitted_by && <p className="meta">提交者 {[item.submitted_by, item.agent_model].filter(Boolean).join(" · ")}</p>}
       {item.question && <p className="literal-value">{item.question}</p>}
     </li>)}</ul></>}
   </section>;
